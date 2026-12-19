@@ -1,0 +1,127 @@
+name: Release
+
+# 触发条件：push v* 格式的 tag
+on:
+  push:
+    tags:
+      - 'v*'
+
+# 需要写权限才能创建 Release 和上传资产
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Build & Release (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry
+        uses: actions/cache@v5
+        with:
+          path: ~/.cargo/registry
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-registry-
+
+      - name: Cache cargo build
+        uses: actions/cache@v5
+        with:
+          path: target
+          key: ${{ runner.os }}-cargo-build-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-build-
+
+      # tag 必须与 Cargo.toml 的 version 一致，避免打出 tag 与内容不符的包
+      - name: Check tag matches Cargo.toml version
+        shell: pwsh
+        run: |
+          $meta = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
+          $ver = $meta.packages[0].version
+          $expected = "v$ver"
+          if ("${{ github.ref_name }}" -ne $expected) {
+            throw "tag '${{ github.ref_name }}' 与 Cargo.toml version '$ver' 不一致（应打 tag $expected）"
+          }
+
+      # 发版前必须全量测试通过，避免带病发布
+      - name: Run tests
+        run: cargo test --verbose
+
+      - name: Build release binary
+        run: cargo build --release --verbose
+
+      # 用 cargo metadata 读取包名和版本（官方 JSON 输出，跨平台稳定）
+      - name: Set artifact name
+        id: names
+        shell: pwsh
+        run: |
+          $meta = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
+          $pkg = $meta.packages[0].name
+          $ver = $meta.packages[0].version
+          $tag = "${pkg}-v${ver}-windows-x86_64"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "bin=${pkg}.exe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # 组装发布目录：exe + 示例配置 + 用户文档 + 许可证
+      - name: Create artifact directory
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.names.outputs.tag }}"
+          New-Item -ItemType Directory -Path $tag | Out-Null
+          Copy-Item "target\release\${{ steps.names.outputs.bin }}" $tag
+          $extras = @("tasks.toml", "README.md", "CHANGELOG.md", "LICENSE")
+          foreach ($item in $extras) {
+            if (Test-Path $item) { Copy-Item $item $tag }
+          }
+          # 附带 docs/ 与 assets/，解压后 README 与专题文档中的相对链接/截图仍可打开
+          foreach ($dir in @("docs", "assets")) {
+            if (Test-Path $dir) { Copy-Item $dir -Destination $tag -Recurse }
+          }
+
+      - name: Archive artifact
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.names.outputs.tag }}"
+          Compress-Archive -Path "$tag\*" -DestinationPath "${tag}.zip" -Force
+
+      # 生成 SHA256 校验和：发布包可被中途替换，校验和是使用者唯一能自查的依据
+      # 验证方式：Get-FileHash -Algorithm SHA256 .\<zip> 与 Release 页上的值比对
+      - name: Compute SHA256 checksum
+        id: sha
+        shell: pwsh
+        run: |
+          $zip = "${{ steps.names.outputs.tag }}.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
+          "$hash  $zip" | Out-File -FilePath "$zip.sha256" -Encoding ascii
+          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # 创建 Release 并上传附件（softprops/action-gh-release 是目前最稳定的官方推荐）
+      - name: Create GitHub Release & Upload
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          body: |
+            ## 🚀 自动发布 ${{ github.ref_name }}
+
+            **平台：** Windows x86_64
+
+            **附件：** `${{ steps.names.outputs.tag }}.zip`（含 `rust-task.exe`、`tasks.toml` 示例、`README.md`、`docs/`、`assets/` 与 `LICENSE`）
+
+            **SHA256：** `${{ steps.sha.outputs.sha256 }}`
+
+            > 校验：`Get-FileHash -Algorithm SHA256 .\${{ steps.names.outputs.tag }}.zip`，与上方值比对
+            > 此 Release 由 GitHub Actions 自动生成
+          files: |
+            ${{ steps.names.outputs.tag }}.zip
+            ${{ steps.names.outputs.tag }}.zip.sha256
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

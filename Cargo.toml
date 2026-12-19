@@ -1,0 +1,67 @@
+[package]
+name = "rust-task"
+version = "0.1.11"
+edition = "2021"
+description = "Windows 定时任务调度器：TOML 配置、6 字段 Cron、系统服务托管、超时与输出采集、图形面板"
+license = "MIT"
+repository = "https://github.com/woxiangfy/rust-task"
+readme = "README.md"
+keywords = ["scheduler", "cron", "windows", "service", "task"]
+categories = ["command-line-utilities", "os::windows-apis"]
+# MSRV：由直接依赖决定——tokio 1.54 / windows-sys 0.101 / toml 1.2 / clap 4.6
+# 都声明 rust-version = "1.85"。低于此版本会在依赖解析阶段直接失败，
+# 这里显式写出来，让 cargo 给出「需要升级 Rust」而不是一串编译错误。
+rust-version = "1.85"
+
+[profile.release]
+opt-level = 3
+# thin LTO：单二进制 + 大量 Win32 FFI，跨 crate 内联收益明显，构建时间可接受
+lto = "thin"
+codegen-units = 1
+# 发布包不带符号表（体积敏感、服务排障靠日志而非 backtrace）
+strip = "symbols"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+cron = "0.17"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+log = { version = "0.4", features = ["std"] }
+anyhow = "1"
+thiserror = "2"
+futures = "0.3"
+clap = { version = "4", features = ["derive"] }
+windows-service = "0.8"
+# 全部 Win32 FFI 统一走 windows-sys（不再依赖 winapi）：
+# 只需要函数指针与结构体，不带 windows crate 的 COM/泛型开销。
+# `Win32_Storage_FileSystem` 供 `win32::console` 打开 CONOUT$/CONIN$ 重绑标准句柄，
+# 同时提供 `ReadFile`/`WriteFile`（后者还需 `Win32_System_IO` 的 `OVERLAPPED`）。
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    # `CryptProtectData`/`CryptUnprotectData`：`[users]` 的 password_encrypted 字段
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    # `RegisterEventSourceW`/`ReportEventW`：服务形态下把 WARN/ERROR 写进
+    # Windows 事件日志（服务没有控制台，日志文件也可能打不开）
+    "Win32_System_EventLog",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+encoding_rs = "0.8"
