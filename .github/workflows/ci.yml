@@ -59,6 +59,10 @@ jobs:
   audit:
     name: Security Audit (cargo-audit)
     runs-on: ubuntu-latest
+    # rustsec/audit-check 会创建 check run：顶层只读权限下需显式授予 checks: write
+    permissions:
+      checks: write
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v6

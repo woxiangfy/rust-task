@@ -7,7 +7,7 @@
 
 > 版本号以 `Cargo.toml` 为准（0.1.11）。`git tag` 最新只到 v0.1.2，中间的变更全部记在本节。
 
-- **[开源发布准备]** 仓库面向 GitHub 公开（`https://github.com/woxiangfy/rust-task`）：新增 MIT `LICENSE` 与 `Cargo.toml` 包元数据（`description` / `license` / `repository` / `readme` / `keywords` / `categories`）；README 从 96.9KB / 631 行拆分为首页概览 + `docs/` 专题（配置参考、命令行参考、日志说明、面板说明、故障排除、项目结构），变更日志独立为 `CHANGELOG.md`（内容零删减，仅调整标题层级与相对链接）；修正故障排除中「不采集子进程输出」的过期说明（已支持 `debug = true`）；CI 增加只读权限、并发取消与示例配置 `validate` 步骤；Release 增加 tag 与 `Cargo.toml` 版本一致性校验、发版前全量测试，发布包附带 `README.md`、`CHANGELOG.md`、`docs/` 与 `LICENSE`
+- **[开源发布准备]** 仓库面向 GitHub 公开（`https://github.com/woxiangfy/rust-task`）：新增 MIT `LICENSE` 与 `Cargo.toml` 包元数据（`description` / `license` / `repository` / `readme` / `keywords` / `categories`）；README 从 96.9KB / 631 行拆分为首页概览 + `docs/` 专题（配置参考、命令行参考、日志说明、面板说明、故障排除、项目结构），变更日志独立为 `CHANGELOG.md`（内容零删减，仅调整标题层级与相对链接）；修正故障排除中「不采集子进程输出」的过期说明（已支持 `debug = true`）；CI 增加只读权限、并发取消与示例配置 `validate` 步骤（`audit` 任务单独授予 `checks: write`，供 `rustsec/audit-check` 创建 check run）；Release 增加 tag 与 `Cargo.toml` 版本一致性校验、发版前全量测试，发布包附带 `README.md`、`CHANGELOG.md`、`docs/` 与 `LICENSE`
 
 - **[可观测]** **`info` 补齐会改变运行行为的字段**：此前 `info` 不显示任务级 `jitter_secs`（配了 1200 秒抖动的任务看起来仍是精确定时器）、操作级 `run_as`（看不出这条操作以谁的身份、在哪个会话里跑）与 `shutdown_cmd`/`shutdown_args`（超时后实际被谁关掉）。现在分别输出「随机抖动: 0~N 秒」「运行身份: …」与「超时关闭命令: …（之后等待 N 秒）」。顺带把超时 `0` 从「0秒」改为「无限制」——`0` 的语义是关闭超时，印成 0 秒会被读成「立刻超时」
 
