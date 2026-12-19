@@ -8,7 +8,6 @@ use super::jitter::random_delay_secs;
 use super::trigger::{drain_due_fires, AnchorProgress, PendingFire};
 use super::Scheduler;
 use crate::config::{MissedRunPolicy, Task};
-use chrono::Timelike;
 
 impl Scheduler {
     /// 检查并执行任务
@@ -26,7 +25,11 @@ impl Scheduler {
 
         // 使用配置的时区获取当前时间
         let now = self.timezone_provider.read().await.now();
-        let now_without_nanos = now.with_nanosecond(0).unwrap();
+        let now_without_nanos = now
+            .with()
+            .subsec_nanosecond(0)
+            .build()
+            .expect("清零纳秒不会失败");
 
         let config = self.config.read().await;
         let mut pending = self.pending_fires.write().await;
@@ -44,10 +47,10 @@ impl Scheduler {
                 // 阶段0：漏触发检测。必须在锚点登记之前——
                 // 最新锚点仍落在 ±1 秒窗口内时属于「准时」，交给阶段1，
                 // 否则同一次计划点会被补跑与正常投递各执行一遍。
-                let last = self.last_anchors.read().await.get(&task_key).copied();
+                let last = self.last_anchors.read().await.get(&task_key).cloned();
                 match self
                     .schedules
-                    .advance(cron_expr, last, now_without_nanos)
+                    .advance(cron_expr, last, now_without_nanos.clone())
                     .await
                 {
                     // 无新计划点：不推进基准
@@ -55,7 +58,7 @@ impl Scheduler {
                     // 首次见到该 key（启动/重载后的第一轮）：只播种，不补跑——
                     // 程序未运行期间的计划点不属于「错过」，补跑等于凭空多跑一次
                     AnchorProgress::Seed { on_time } => {
-                        let baseline = on_time.unwrap_or(now_without_nanos);
+                        let baseline = on_time.unwrap_or_else(|| now_without_nanos.clone());
                         self.last_anchors
                             .write()
                             .await
@@ -76,7 +79,7 @@ impl Scheduler {
                     } => {
                         // 基准推进到「本轮窗口内锚点」或「最后一个错过的锚点」：
                         // 这段区间已处置完毕，不推进会在下一轮被重复判为「错过」
-                        let baseline = on_time.unwrap_or(latest);
+                        let baseline = on_time.unwrap_or_else(|| latest.clone());
                         self.last_anchors
                             .write()
                             .await
@@ -96,10 +99,9 @@ impl Scheduler {
                                     latest,
                                     cron_expr
                                 );
-                                pending
-                                    .entry(task_key.clone())
-                                    .or_default()
-                                    .push(PendingFire::immediate(latest, now_without_nanos));
+                                pending.entry(task_key.clone()).or_default().push(
+                                    PendingFire::immediate(latest, now_without_nanos.clone()),
+                                );
                                 #[cfg(test)]
                                 self.catchup_count
                                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -121,7 +123,7 @@ impl Scheduler {
                 // 阶段1：命中新锚点时登记抖动计划（同一锚点只掷一次随机数）
                 if let Some(anchor) = self
                     .schedules
-                    .current_trigger_at(cron_expr, now_without_nanos)
+                    .current_trigger_at(cron_expr, now_without_nanos.clone())
                     .await
                 {
                     let fires = pending.entry(task_key.clone()).or_default();
@@ -134,7 +136,7 @@ impl Scheduler {
                             random_delay_secs(task.jitter_secs, &mut rng)
                         };
                         // run_at 由 PendingFire::new 统一计算，此处直接取实例值，避免重复推导
-                        let fire = PendingFire::new(anchor, delay_secs);
+                        let fire = PendingFire::new(anchor.clone(), delay_secs);
                         if delay_secs > 0 {
                             log::info!(
                                 "任务 '{}' 命中计划点 {}，随机延迟 {} 秒，实际将于 {} 执行 (Cron: {})",
@@ -154,7 +156,7 @@ impl Scheduler {
                 // 阶段2：取出到期计划投递，并清除已空的 key
                 let mut remove_key = false;
                 if let Some(fires) = pending.get_mut(&task_key) {
-                    for fire in drain_due_fires(fires, now_without_nanos) {
+                    for fire in drain_due_fires(fires, now_without_nanos.clone()) {
                         // delay=0 的正常计划本轮登记本轮投递，"触发任务" 日志已在登记时输出；
                         // 补跑的告警同样已在阶段0输出，这里只补一条抖动延迟到期的说明
                         if !fire.catchup && fire.run_at > fire.anchor {

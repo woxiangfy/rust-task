@@ -8,7 +8,7 @@ repository = "https://github.com/woxiangfy/rust-task"
 readme = "README.md"
 keywords = ["scheduler", "cron", "windows", "service", "task"]
 categories = ["command-line-utilities", "os::windows-apis"]
-# MSRV：由直接依赖决定——tokio 1.54 / windows-sys 0.101 / toml 1.2 / clap 4.6
+# MSRV：由直接依赖决定——tokio 1.54 / windows-sys 0.101 / toml 1.2 / clap 4.6 / jiff 1.1
 # 都声明 rust-version = "1.85"。低于此版本会在依赖解析阶段直接失败，
 # 这里显式写出来，让 cargo 给出「需要升级 Rust」而不是一串编译错误。
 rust-version = "1.85"
@@ -25,9 +25,7 @@ strip = "symbols"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
-cron = "0.17"
-chrono = { version = "0.4", features = ["serde"] }
-chrono-tz = "0.10"
+jiff = { version = "1", features = ["tzdb-bundle-always"] }
 log = { version = "0.4", features = ["std"] }
 anyhow = "1"
 thiserror = "2"

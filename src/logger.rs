@@ -26,7 +26,6 @@
 //! 一切「为了完成这件事而做的中间步骤」（准备令牌、拼命令行、关句柄、数进程）
 //! 都属于 DEBUG。
 
-use chrono::{DateTime, Local, SecondsFormat};
 use log::{Level, LevelFilter};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -339,8 +338,9 @@ impl TaskLogger {
         let current_path = Self::get_current_log_path(&self.inner.config);
 
         // 获取当前时间戳
-        let now: DateTime<Local> = Local::now();
-        let timestamp = now.format("%Y%m%d_%H%M%S").to_string();
+        let timestamp = jiff::ZonedDateTime::now()
+            .strftime("%Y%m%d_%H%M%S")
+            .to_string();
 
         // 构建归档文件名。归档名仅精确到秒，同秒内已存在同名归档时（连续轮换或
         // 多进程共用日志目录）追加 `_1`/`_2` 序号避让，绝不覆盖已有归档，避免丢档。
@@ -594,7 +594,7 @@ impl TaskLogger {
     fn format_text(level: Level, body: &str) -> String {
         format!(
             "{} {:<width$} {}\n",
-            Local::now().format(TIMESTAMP_FORMAT),
+            jiff::ZonedDateTime::now().strftime(TIMESTAMP_FORMAT),
             level,
             Self::flatten(body),
             width = LEVEL_WIDTH
@@ -613,7 +613,7 @@ impl TaskLogger {
     fn format_json(level: Level, body: &str) -> String {
         let flat = Self::flatten(body);
         let (event, message) = split_event_tag(&flat);
-        let ts = Local::now().to_rfc3339_opts(SecondsFormat::Millis, false);
+        let ts = jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S%.3f%:z");
         let event_json = match event {
             Some(tag) => json_string(tag),
             None => "null".to_string(),
@@ -1094,7 +1094,7 @@ mod tests {
         // `YYYY-MM-DD HH:MM:SS.mmm` 共 23 字符
         let (stamp, rest) = line.split_at(23);
         assert!(
-            chrono::NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d %H:%M:%S%.3f").is_ok(),
+            jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S%.3f", stamp).is_ok(),
             "时间戳应精确到毫秒: {stamp}"
         );
         // 毫秒位数恰好 3 位（`.123`），不是秒级也不是微秒级
@@ -1467,7 +1467,7 @@ mod tests {
             .next()
             .unwrap();
         assert!(
-            chrono::DateTime::parse_from_rfc3339(ts).is_ok(),
+            ts.parse::<jiff::Timestamp>().is_ok(),
             "ts 应为 RFC 3339 且带偏移: {ts}"
         );
     }

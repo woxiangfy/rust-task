@@ -6,10 +6,9 @@
 //!
 //! 抖动延迟的取值在 [`super::jitter`]，本模块只接收已算好的延迟秒数。
 
-use crate::time::SchedulerTime;
-use cron::Schedule;
+use crate::cron_expr::{parse_cron, Cron};
+use crate::time::{add_secs, diff_secs, sub_secs, SchedulerTime};
 use std::collections::HashMap;
-use std::str::FromStr;
 use tokio::sync::RwLock;
 
 /// 单个 cron 锚点的一次抖动执行计划
@@ -28,9 +27,10 @@ pub(super) struct PendingFire {
 impl PendingFire {
     /// 根据锚点与随机延迟秒数创建执行计划
     pub(super) fn new(anchor: SchedulerTime, delay_secs: u64) -> Self {
+        let run_at = add_secs(&anchor, delay_secs as i64);
         Self {
             anchor,
-            run_at: anchor + chrono::Duration::seconds(delay_secs as i64),
+            run_at,
             fired: false,
             catchup: false,
         }
@@ -51,7 +51,7 @@ impl PendingFire {
 }
 
 /// 单个 "任务:cron" 键的锚点推进判定结果。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum AnchorProgress {
     /// 首次见到该键：只是播种基准，**不补跑**
     /// （程序启动/配置重载前的时间段没有可信的「上次处理到哪」）
@@ -88,7 +88,7 @@ pub(super) const MISSED_SCAN_LIMIT: usize = 1000;
 /// 从基准向后数：严格早于 `now - 1s` 的计划点已经无法被 ±1 秒窗口命中，
 /// 属于真正错过；落在窗口内的锚点一律交给正常投递，两类互不重叠。
 pub(super) fn advance_anchor(
-    schedule: &Schedule,
+    schedule: &Cron,
     last: Option<SchedulerTime>,
     on_time: Option<SchedulerTime>,
     now: SchedulerTime,
@@ -98,20 +98,20 @@ pub(super) fn advance_anchor(
     };
 
     // 窗口下界：now-1s 及之后的锚点仍可命中，不算错过
-    let cutoff = now - chrono::Duration::seconds(1);
+    let cutoff = sub_secs(&now, 1);
 
-    let mut cursor = last;
+    let mut cursor = last.clone();
     let mut first = None;
     let mut latest = last;
     let mut missed = 0usize;
     let mut capped = false;
 
-    while let Some(next) = schedule.after(&cursor).next() {
+    while let Ok(next) = schedule.find_next_occurrence(&cursor, false) {
         if next >= cutoff {
             break;
         }
-        first.get_or_insert(next);
-        latest = next;
+        first.get_or_insert(next.clone());
+        latest = next.clone();
         missed += 1;
         cursor = next;
         if missed >= MISSED_SCAN_LIMIT {
@@ -165,20 +165,20 @@ pub(super) fn earliest_pending_run_at(pending: &PendingFires) -> Option<Schedule
         .values()
         .flatten()
         .filter(|fire| !fire.fired)
-        .map(|fire| fire.run_at)
+        .map(|fire| fire.run_at.clone())
         .min()
 }
 
 /// 计算基于给定时间的下一个触发时间（纯函数，便于测试）
-fn next_trigger_time(schedule: &Schedule, now: SchedulerTime) -> Option<SchedulerTime> {
-    schedule.after(&now).next()
+fn next_trigger_time(schedule: &Cron, now: SchedulerTime) -> Option<SchedulerTime> {
+    schedule.find_next_occurrence(&now, false).ok()
 }
 
 /// 判断当前时间是否落在某个触发点的 1 秒窗口内（纯函数，便于测试）
-fn current_trigger_time(schedule: &Schedule, now: SchedulerTime) -> Option<SchedulerTime> {
-    let now_minus_1 = now - chrono::Duration::seconds(1);
-    if let Some(trigger) = schedule.after(&now_minus_1).next() {
-        let diff = (now - trigger).num_seconds().abs();
+fn current_trigger_time(schedule: &Cron, now: SchedulerTime) -> Option<SchedulerTime> {
+    let now_minus_1 = sub_secs(&now, 1);
+    if let Ok(trigger) = schedule.find_next_occurrence(&now_minus_1, false) {
+        let diff = diff_secs(&now, &trigger).abs();
         if diff <= 1 {
             Some(trigger)
         } else {
@@ -195,7 +195,7 @@ fn current_trigger_time(schedule: &Schedule, now: SchedulerTime) -> Option<Sched
 /// 纯属浪费；配置热重载后整体清空，新表达式立即生效。
 #[derive(Default)]
 pub(super) struct ScheduleCache {
-    inner: RwLock<HashMap<String, Schedule>>,
+    inner: RwLock<HashMap<String, Cron>>,
 }
 
 impl ScheduleCache {
@@ -204,12 +204,12 @@ impl ScheduleCache {
     }
 
     /// 取编译结果，未命中则解析并写入缓存；表达式非法时记 error 并返回 None
-    pub(super) async fn get(&self, cron_expr: &str) -> Option<Schedule> {
+    pub(super) async fn get(&self, cron_expr: &str) -> Option<Cron> {
         if let Some(schedule) = self.inner.read().await.get(cron_expr) {
             return Some(schedule.clone());
         }
 
-        let schedule = match Schedule::from_str(cron_expr) {
+        let schedule = match parse_cron(cron_expr) {
             Ok(s) => s,
             Err(e) => {
                 log::error!("无效的Cron表达式 '{}': {}", cron_expr, e);
@@ -257,7 +257,7 @@ impl ScheduleCache {
             return AnchorProgress::Idle;
         };
         // 窗口内锚点与漏触发判定用同一个 now，保证两者互不重叠
-        let on_time = current_trigger_time(&schedule, now);
+        let on_time = current_trigger_time(&schedule, now.clone());
         advance_anchor(&schedule, last, on_time, now)
     }
 
@@ -271,17 +271,21 @@ impl ScheduleCache {
 mod tests {
     use super::*;
     use crate::scheduler::test_support::parse_cron_expression;
-    use chrono::{Datelike as _, FixedOffset, TimeZone as _, Timelike as _};
 
-    /// 测试统一的时刻构造器：固定 +08:00。
+    /// 测试统一的时刻构造器：固定偏移 +08:00。
     /// 断言只比较墙钟字段与相对差，具体偏移取什么值不影响结论，
     /// 但必须是**同一**偏移，否则「相差 N 秒」这类断言会被偏移差污染。
-    fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> SchedulerTime {
-        FixedOffset::east_opt(8 * 3600)
-            .expect("固定偏移合法")
-            .with_ymd_and_hms(y, mo, d, h, mi, s)
-            .single()
-            .expect("测试时刻在本地时间轴上唯一")
+    fn at(y: i16, mo: i8, d: i8, h: i8, mi: i8, s: i8) -> SchedulerTime {
+        at_offset(8 * 3600, y, mo, d, h, mi, s)
+    }
+
+    /// 指定固定偏移（秒）的时刻构造器
+    fn at_offset(offset_secs: i32, y: i16, mo: i8, d: i8, h: i8, mi: i8, s: i8) -> SchedulerTime {
+        let offset = jiff::tz::Offset::from_seconds(offset_secs).expect("固定偏移合法");
+        jiff::civil::date(y, mo, d)
+            .at(h, mi, s, 0)
+            .to_zoned_datetime(jiff::tz::TimeZone::fixed(offset))
+            .expect("测试时刻在固定偏移下唯一")
     }
 
     /// cron 锚点必须按 `now` 携带的偏移解释，而不是按某个全局时区：
@@ -289,14 +293,11 @@ mod tests {
     #[test]
     fn test_cron_anchors_use_the_offset_of_now() {
         let schedule = parse_cron_expression("0 0 * * * *").unwrap();
-        let utc_now = FixedOffset::east_opt(0)
-            .unwrap()
-            .with_ymd_and_hms(2026, 1, 1, 10, 30, 45)
-            .unwrap();
+        let utc_now = at_offset(0, 2026, 1, 1, 10, 30, 45);
 
         let next = next_trigger_time(&schedule, utc_now).unwrap();
         assert_eq!(
-            next.offset().local_minus_utc(),
+            next.offset().seconds(),
             0,
             "锚点应保持输入时刻的偏移（UTC 配置就得按 UTC 墙钟算）"
         );
@@ -307,10 +308,7 @@ mod tests {
     /// 否则同一分钟会被登记两次、执行两遍。
     #[test]
     fn test_anchor_equality_is_instant_based() {
-        let utc_anchor = FixedOffset::east_opt(0)
-            .unwrap()
-            .with_ymd_and_hms(2026, 1, 1, 2, 0, 0)
-            .unwrap();
+        let utc_anchor = at_offset(0, 2026, 1, 1, 2, 0, 0);
         let plus8_anchor = at(2026, 1, 1, 10, 0, 0);
 
         assert_eq!(utc_anchor, plus8_anchor, "同一瞬时必须相等");
@@ -394,24 +392,24 @@ mod tests {
         ] {
             let by_num = next_trigger_time(
                 &parse_cron_expression(&format!("0 0 9 * * {dow}")).unwrap(),
-                base,
+                base.clone(),
             )
             .unwrap();
             assert_eq!(
-                by_num.weekday().num_days_from_sunday(),
-                expect_weekday,
+                by_num.weekday().to_sunday_zero_offset(),
+                expect_weekday as i8,
                 "数字 {dow} 应映射到星期{expect_weekday}"
             );
 
             // 名称写法必须与数字写法落在同一天
             let by_name = next_trigger_time(
                 &parse_cron_expression(&format!("0 0 9 * * {name}")).unwrap(),
-                base,
+                base.clone(),
             )
             .unwrap();
             assert_eq!(
-                by_num.date_naive(),
-                by_name.date_naive(),
+                by_num.date(),
+                by_name.date(),
                 "名称 {name} 与数字 {dow} 应等价"
             );
         }
@@ -424,30 +422,32 @@ mod tests {
         let base = at(2026, 10, 4, 0, 0, 0); // 周日
         let schedule = parse_cron_expression("0 0 9 * * 2-6").unwrap();
 
-        let fired: Vec<u32> = schedule
-            .after(&base)
-            .take(5)
-            .map(|dt| dt.weekday().num_days_from_sunday())
-            .collect();
+        let mut cursor = base;
+        let mut fired: Vec<i8> = Vec::new();
+        for _ in 0..5 {
+            let next = next_trigger_time(&schedule, cursor).unwrap();
+            fired.push(next.weekday().to_sunday_zero_offset());
+            cursor = next;
+        }
         assert_eq!(fired, vec![1, 2, 3, 4, 5], "2-6 应依次命中周一至周五");
     }
 
     #[test]
     fn test_pending_fire_run_at() {
         let anchor = at(2026, 1, 1, 10, 10, 0);
-        let fire = PendingFire::new(anchor, 443);
+        let fire = PendingFire::new(anchor.clone(), 443);
         assert_eq!(fire.run_at, at(2026, 1, 1, 10, 17, 23));
         assert!(!fire.fired);
 
         // delay=0 时 run_at 即锚点本身
-        let exact = PendingFire::new(anchor, 0);
+        let exact = PendingFire::new(anchor.clone(), 0);
         assert_eq!(exact.run_at, anchor);
     }
 
     #[test]
     fn test_drain_due_fires_lifecycle() {
         let anchor = at(2026, 1, 1, 10, 10, 0);
-        let mut fires = vec![PendingFire::new(anchor, 443)];
+        let mut fires = vec![PendingFire::new(anchor.clone(), 443)];
 
         // 未到 run_at：不投递，计划保留
         let before = at(2026, 1, 1, 10, 17, 22);
@@ -456,7 +456,7 @@ mod tests {
 
         // 恰好到达 run_at：投递一次并清除
         let due_at = at(2026, 1, 1, 10, 17, 23);
-        let due = drain_due_fires(&mut fires, due_at);
+        let due = drain_due_fires(&mut fires, due_at.clone());
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].anchor, anchor);
         assert!(fires.is_empty());
@@ -497,7 +497,10 @@ mod tests {
         let t2 = at(2026, 1, 1, 11, 0, 0);
         let mut pending: PendingFires = HashMap::new();
         pending.insert("taskA:cron".to_string(), vec![PendingFire::new(t1, 600)]);
-        pending.insert("taskB:cron".to_string(), vec![PendingFire::new(t2, 0)]);
+        pending.insert(
+            "taskB:cron".to_string(),
+            vec![PendingFire::new(t2.clone(), 0)],
+        );
 
         // 取最早的 run_at（t1+600s = 10:10，早于 t2 = 11:00）
         assert_eq!(
@@ -519,7 +522,7 @@ mod tests {
 
         for _ in 0..3 {
             if !fires.iter().any(|fire| fire.anchor == anchor) {
-                fires.push(PendingFire::new(anchor, 443));
+                fires.push(PendingFire::new(anchor.clone(), 443));
             }
         }
         assert_eq!(fires.len(), 1, "同一锚点只能生成一次抖动计划");
@@ -533,34 +536,34 @@ mod tests {
 
         // 首次见到（基准为空）：Seed，且把窗口内锚点原样交回正常路径
         assert_eq!(
-            advance_anchor(&schedule, None, Some(base), base),
+            advance_anchor(&schedule, None, Some(base.clone()), base.clone()),
             AnchorProgress::Seed {
-                on_time: Some(base)
+                on_time: Some(base.clone())
             }
         );
 
         // 下一个整分正好命中：OnTime
-        let next = base + chrono::Duration::minutes(1);
+        let next = add_secs(&base, 60);
         assert_eq!(
-            advance_anchor(&schedule, Some(base), Some(next), next),
-            AnchorProgress::OnTime(next)
+            advance_anchor(
+                &schedule,
+                Some(base.clone()),
+                Some(next.clone()),
+                next.clone()
+            ),
+            AnchorProgress::OnTime(next.clone())
         );
 
         // 命中后 1 秒仍在窗口内（±1 秒容差），不算错过
-        let late = next + chrono::Duration::seconds(1);
+        let late = add_secs(&next, 1);
         assert_eq!(
-            advance_anchor(&schedule, Some(base), Some(next), late),
+            advance_anchor(&schedule, Some(base.clone()), Some(next.clone()), late),
             AnchorProgress::OnTime(next)
         );
 
         // 未到下一个计划点：Idle，基准不推进
         assert_eq!(
-            advance_anchor(
-                &schedule,
-                Some(base),
-                None,
-                base + chrono::Duration::seconds(10)
-            ),
+            advance_anchor(&schedule, Some(base.clone()), None, add_secs(&base, 10)),
             AnchorProgress::Idle
         );
     }
@@ -575,7 +578,7 @@ mod tests {
         // 睡了 22 分钟：10:05 / 10:10 / 10:15 / 10:20 全部错过，且当前不在窗口内
         let now = at(2026, 1, 1, 10, 22, 0);
         assert_eq!(
-            advance_anchor(&schedule, Some(last), None, now),
+            advance_anchor(&schedule, Some(last.clone()), None, now),
             AnchorProgress::Missed {
                 first: at(2026, 1, 1, 10, 5, 0),
                 latest: at(2026, 1, 1, 10, 20, 0),
@@ -606,9 +609,9 @@ mod tests {
     fn test_advance_anchor_caps_scan_for_huge_gaps() {
         let schedule = parse_cron_expression("* * * * * *").unwrap();
         let now = at(2026, 1, 1, 10, 0, 0);
-        let last = now - chrono::Duration::hours(1);
+        let last = sub_secs(&now, 3600);
 
-        match advance_anchor(&schedule, Some(last), None, now) {
+        match advance_anchor(&schedule, Some(last), None, now.clone()) {
             AnchorProgress::Missed {
                 missed,
                 capped,
@@ -619,7 +622,7 @@ mod tests {
                 assert!(capped);
                 assert_eq!(
                     latest,
-                    now - chrono::Duration::seconds(1),
+                    sub_secs(&now, 1),
                     "封顶时基准应推到窗口下界，避免下一轮重复判定"
                 );
             }
@@ -632,7 +635,7 @@ mod tests {
     fn test_pending_fire_immediate() {
         let anchor = at(2026, 1, 1, 10, 0, 0);
         let now = at(2026, 1, 1, 10, 7, 0);
-        let fire = PendingFire::immediate(anchor, now);
+        let fire = PendingFire::immediate(anchor, now.clone());
         assert_eq!(fire.run_at, now, "补跑必须立即执行");
         assert!(fire.catchup);
         assert!(!fire.fired);

@@ -16,6 +16,7 @@ pub mod logger;
 mod boot;
 mod cli;
 mod cmd;
+mod cron_expr;
 mod path_resolver;
 mod runtime;
 mod scheduler;

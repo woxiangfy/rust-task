@@ -38,7 +38,7 @@ pub(super) fn prepare_debug_paths(
     task_name: &str,
     action_name: &str,
 ) -> anyhow::Result<DebugPaths> {
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+    let stamp = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S-%3f");
     let base = format!(
         "{}-{}-{}",
         sanitize_filename(action_name),

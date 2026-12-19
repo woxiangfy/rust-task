@@ -6,13 +6,13 @@
 
 - **项目名称**：rust-task（Windows 定时任务调度器）
 - **核心定位**：通过 TOML 配置文件管理定时任务的 Windows 服务 / CLI 工具。支持 6 字段 Cron（Quartz 风格）、开机触发、并行/串行执行、任务与操作级超时、输出采集、指定用户执行（`run_as`）、配置热重载、日志轮换与 JSON 行格式；无参数启动时弹出 Win32 自绘图形面板管理服务（注册/卸载/启停/重启）
-- **技术栈**：Rust 2021，**仅支持 Windows**，MSRV 1.85（由依赖的 `rust-version` 决定，已在 `Cargo.toml` 显式声明）；`tokio`（仅 `start` / 服务路径自建运行时）、`windows-sys 0.101`（全部 Win32 FFI 唯一来源，不再使用 `winapi`）、`toml` / `cron` / `chrono` / `chrono-tz`、`clap 4`、`windows-service`、`serde` / `anyhow` / `thiserror` / `futures` / `log` / `encoding_rs`
+- **技术栈**：Rust 2021，**仅支持 Windows**，MSRV 1.85（由依赖的 `rust-version` 决定，已在 `Cargo.toml` 显式声明）；`tokio`（仅 `start` / 服务路径自建运行时）、`windows-sys 0.101`（全部 Win32 FFI 唯一来源，不再使用 `winapi`）、`toml` / `jiff`（时间与内置 IANA 时区库）、`clap 4`、`windows-service`、`serde` / `anyhow` / `thiserror` / `futures` / `log` / `encoding_rs`。Cron 表达式解析与触发时刻计算由 `src/cron_expr.rs` 自实现（Quartz 风格 6 字段 + 可选年份，已替换停止维护的 `chrono` / `chrono-tz` / `cron`）
 
 ## 二、仓库结构
 
 | 路径 | 类型 | 说明 |
 | --- | --- | --- |
-| `src/` | 源码 | 库（`lib.rs`）+ 二进制（`main.rs`，仅一行调用 `app::run_from_cli`）共 49 个 `.rs` 文件 |
+| `src/` | 源码 | 库（`lib.rs`）+ 二进制（`main.rs`，仅一行调用 `app::run_from_cli`）共 50 个 `.rs` 文件 |
 | `tests/` | 集成测试 | 端到端测试（`scheduler_lifecycle.rs`：启动 → 触发 → 停机）；单元测试内联在 `src/` 各模块 `#[cfg(test)]` 中 |
 | `assets/` | 资源 | `icon.ico`、`icon-256.png`、面板截图 `panel.png` / `panel-no-service.png` |
 | `tools/` | 脚本 | `gen_icon.py`（图标生成）、`bmp_to_png.py`（预览图转换），纯 Python 标准库 |

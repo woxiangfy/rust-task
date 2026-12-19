@@ -384,13 +384,13 @@ pub(crate) fn fmt_age(secs: u64) -> String {
 
 /// unix 秒 → 本地时间字符串，用于日志。
 pub(crate) fn fmt_ts(unix: i64) -> String {
-    chrono::DateTime::from_timestamp(unix, 0)
-        .map(|dt| {
-            dt.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S")
+    jiff::Timestamp::from_second(unix)
+        .map(|ts| {
+            ts.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M:%S")
                 .to_string()
         })
-        .unwrap_or_else(|| format!("<非法时间戳 {}>", unix))
+        .unwrap_or_else(|_| format!("<非法时间戳 {}>", unix))
 }
 
 #[cfg(test)]

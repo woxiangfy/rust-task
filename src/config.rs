@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 
+use crate::cron_expr::parse_cron;
+use crate::time::diff_secs;
 use crate::win32::logon::verify_credentials;
 
 // 时区概念已独立到 `time` 模块，此处 re-export 保持既有 `crate::config::Timezone` 引用不变
@@ -573,9 +575,6 @@ impl TaskConfig {
     /// 结构性校验：cron 合法性、run_as 引用完整性、全局参数范围等。
     /// 纯逻辑，不触碰文件系统、网络或域控，启动、热重载与显式 validate 三条路径共用。
     fn validate_structure(&self) -> Result<(), ConfigValidationError> {
-        use cron::Schedule;
-        use std::str::FromStr;
-
         // concurrency_limit=0 会构造零许可 Semaphore，acquire().await 永不返回，
         // 所有任务将永久挂起且无任何报错——在入口处直接拒绝
         if self.concurrency_limit == 0 {
@@ -668,7 +667,7 @@ impl TaskConfig {
 
             // 验证每个Cron表达式
             for cron_expr in &task.cron {
-                if let Err(e) = Schedule::from_str(cron_expr) {
+                if let Err(e) = parse_cron(cron_expr) {
                     return Err(ConfigValidationError::InvalidCronExpression(
                         task.name.clone(),
                         cron_expr.clone(),
@@ -860,19 +859,13 @@ impl TaskConfig {
 /// 取当前时刻之后最近两次触发的时间差；表达式已预先校验为合法。
 /// 极稀疏的调度（如 2 月 29 日）在当前时刻之后可能不足两次触发，此时返回 None。
 fn cron_min_interval_secs(cron_expr: &str, timezone: &Timezone) -> Option<i64> {
-    use cron::Schedule;
-    use std::str::FromStr;
-
-    let schedule = Schedule::from_str(cron_expr).ok()?;
+    let schedule = parse_cron(cron_expr).ok()?;
     // 用**配置时区**的当前时刻做起点：cron 的周期本来就是按配置时区的墙钟算的，
     // 拿本机时区当起点，遇到本机夏令时会凭空多/少一小时
     let now = TimezoneProvider::new(timezone.clone()).now();
-    let upcoming: Vec<_> = schedule.after(&now).take(2).collect();
-    if upcoming.len() == 2 {
-        Some((upcoming[1] - upcoming[0]).num_seconds())
-    } else {
-        None
-    }
+    let first = schedule.find_next_occurrence(&now, false).ok()?;
+    let second = schedule.find_next_occurrence(&first, false).ok()?;
+    Some(diff_secs(&second, &first))
 }
 
 #[cfg(test)]

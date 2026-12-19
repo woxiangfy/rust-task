@@ -3,14 +3,13 @@
 //! `Scheduler` 的私有字段对本模块可见（Rust 的可见性覆盖子模块），
 //! 因此夹具可以直接读写内部状态来构造时序，无需为测试放宽生产代码的可见性。
 
+use crate::cron_expr::{parse_cron, Cron};
 use crate::logger::TaskLogger;
-use cron::Schedule;
-use std::str::FromStr;
 use std::time::SystemTime;
 
 /// 解析 Cron 表达式（仅测试使用；生产路径经 `ScheduleCache::get` 走缓存）
-pub(super) fn parse_cron_expression(expr: &str) -> anyhow::Result<Schedule> {
-    Schedule::from_str(expr).map_err(|e| anyhow::anyhow!("无效的Cron表达式: {}", e))
+pub(super) fn parse_cron_expression(expr: &str) -> anyhow::Result<Cron> {
+    parse_cron(expr).map_err(|e| anyhow::anyhow!("无效的Cron表达式: {}", e))
 }
 
 /// 热重载测试专用临时目录：构造时创建、drop 时递归删除。

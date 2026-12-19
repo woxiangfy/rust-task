@@ -42,8 +42,9 @@ impl Scheduler {
                 *last_modified = Some(current_modified);
                 // SystemTime 的 Debug 输出是 `SystemTime { intervals: 134... }`，
                 // 对排障毫无意义，转成本地时间再打
-                let stamp = chrono::DateTime::<chrono::Local>::from(current_modified)
-                    .format("%Y-%m-%d %H:%M:%S");
+                let stamp = jiff::ZonedDateTime::try_from(current_modified)
+                    .map(|dt| dt.strftime("%Y-%m-%d %H:%M:%S").to_string())
+                    .unwrap_or_else(|_| format!("{:?}", current_modified));
                 log::trace!("配置文件修改时间已初始化: {}", stamp);
                 return false;
             }

@@ -15,7 +15,7 @@
 ├── .github/workflows/   # CI / Release 流水线
 ├── tests\               # 集成测试（端到端：启动 → 触发 → 停机）
 │   └── scheduler_lifecycle.rs
-└── src\                 # 49 个源文件（约 12.3k 行生产代码 + 8.0k 行内联测试）
+└── src\                 # 50 个源文件（约 20k 行，含内联测试）
     ├── main.rs          # 二进制入口（仅调用 app::run_from_cli）
     ├── lib.rs           # 库入口：向集成测试暴露装配代码与配置/日志类型
     ├── app.rs           # 进程级编排：CLI 分发、运行时按需创建、调度器启动与停机收尾
@@ -23,6 +23,7 @@
     ├── cmd.rs           # 本地命令模块根（validate / info / list / user encrypt）
     │   └── local.rs     # 本地命令的终端输出与口令加密
     ├── config.rs        # 配置结构、结构校验、路径告警契约（PathEnv）
+    ├── cron_expr.rs     # Cron 表达式解析与触发时刻计算（自实现，Quartz 6 字段 + 可选年份）
     ├── boot.rs          # 开机触发：开机时刻读取、刚开机判定、按「程序启动 + N」排期
     ├── ui\              # 图形面板（无参启动）
     │   ├── mod.rs       # 入口：挂父控制台判断双击/命令行，开面板
@@ -48,7 +49,7 @@
     │   └── runtime.rs   # 服务 dispatcher、SCM 状态上报（含停机 checkpoint 线程）、调度器生命周期
     ├── single_instance.rs # 具名互斥体单实例保护
     ├── path_resolver.rs # 相对路径程序自动匹配（Program Files/Users/PATH，结果缓存 60 秒）
-    ├── time.rs          # 时区配置、SchedulerTime（DateTime<FixedOffset>）与运行时时间提供者
+    ├── time.rs          # 时区配置、SchedulerTime（jiff ZonedDateTime）与运行时时间提供者
     ├── wchar.rs         # 宽字符（UTF-16）转换工具
     ├── win32\           # Win32 横切薄封装（与任务编排无关）
     │   ├── flags.rs     # 进程创建标志常量

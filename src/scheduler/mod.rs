@@ -409,8 +409,10 @@ impl Scheduler {
             }
 
             for cron_expr in &task.cron {
-                if let Some(next_time) = self.schedules.next_trigger_at(cron_expr, now).await {
-                    let diff = (next_time - now).num_milliseconds();
+                if let Some(next_time) =
+                    self.schedules.next_trigger_at(cron_expr, now.clone()).await
+                {
+                    let diff = crate::time::diff_millis(&next_time, &now);
                     let diff_secs = diff as f64 / 1000.0;
 
                     // 每轮 tick 都会走一遍，逐任务落 DEBUG 会把日志刷满 → 降到 TRACE
@@ -432,7 +434,7 @@ impl Scheduler {
         // 抖动计划的最早到期时刻同样需要唤醒，否则会睡过随机延迟的执行点
         let pending = self.pending_fires.read().await;
         if let Some(run_at) = earliest_pending_run_at(&pending) {
-            let diff = (run_at - now).num_milliseconds();
+            let diff = crate::time::diff_millis(&run_at, &now);
             log::debug!(
                 "最早抖动计划到期: {} (约 {:.1} 秒后)",
                 run_at,
@@ -727,12 +729,13 @@ path = "ping"
 
             // 基准拨到 2 小时前，模拟「主循环停摆 / 系统休眠」后唤醒
             let key = "t:0 0 * * * *".to_string();
-            let stale = scheduler.timezone_provider.read().await.now() - chrono::Duration::hours(2);
+            let stale =
+                crate::time::sub_secs(&scheduler.timezone_provider.read().await.now(), 2 * 3600);
             scheduler
                 .last_anchors
                 .write()
                 .await
-                .insert(key.clone(), stale);
+                .insert(key.clone(), stale.clone());
 
             scheduler.check_and_execute_tasks().await;
 
@@ -748,7 +751,7 @@ path = "ping"
                 .read()
                 .await
                 .get(&key)
-                .copied()
+                .cloned()
                 .expect("基准必须存在");
             assert!(
                 baseline > stale,
