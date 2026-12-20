@@ -155,8 +155,8 @@ fn build_command_line(path: &str, args: &[String]) -> String {
 ///    一旦句柄关闭会连带结束进程，与"运行后即不管"语义冲突；
 /// 3. 不显示窗口时 `STARTUPINFOW.dwFlags = 0`，子进程继承父进程标准句柄。
 ///
-/// `show_window=true` 时把令牌附加到活动控制台会话并指定 winsta0\default 桌面，
-/// 使 GUI 窗口显示在已登录用户桌面（需服务以本地系统账户运行）。
+/// `show_window=true` 时把令牌附加到目标用户登录的交互式会话（活动会话优先、断开次之）并指定
+/// winsta0\default 桌面，使 GUI 窗口显示在已登录用户桌面（需服务以本地系统账户运行）。
 pub(super) fn spawn_process_as_user_detached(
     action: &Action,
     user: &UserConfig,

@@ -15,7 +15,6 @@ use windows_sys::Win32::System::Services::{
     SERVICE_STOP_PENDING, SERVICE_WIN32_OWN_PROCESS,
 };
 
-use crate::cli::Args;
 use crate::win32::cmdline::quote_arg;
 use crate::win32::handle::ScHandle;
 use crate::win32::service_config::{self, ServiceStartType};
@@ -260,14 +259,42 @@ fn ensure_service_configured(sc_manager: SC_HANDLE, spec: &ServiceSpec<'_>) -> R
     Ok(false)
 }
 
-pub(crate) fn install_service(args: &Args, start_type: ServiceStartType) -> Result<()> {
+/// 注册（或原地更新）服务所需的最小参数集。
+///
+/// 与 [`crate::cli::Args`] 解耦：安装只关心配置文件路径与日志目录（回显用），
+/// 面板与 `server install` 都直接构造本结构，不再伪造一整套运行参数。
+pub(crate) struct InstallOptions {
+    /// 配置文件路径（非默认值时写入服务命令行 `--config`）
+    pub config: String,
+    /// 日志目录（仅用于安装完成后的回显）
+    pub log_dir: String,
+}
+
+impl InstallOptions {
+    /// 默认配置文件路径（与 CLI 默认值一致，不写入服务命令行）
+    pub(crate) const DEFAULT_CONFIG: &'static str = "tasks.toml";
+    /// 服务默认日志目录（仅回显用）
+    pub(crate) const DEFAULT_LOG_DIR: &'static str = "logs";
+
+    pub(crate) fn new(config: impl Into<String>) -> Self {
+        Self {
+            config: config.into(),
+            log_dir: Self::DEFAULT_LOG_DIR.to_string(),
+        }
+    }
+}
+
+pub(crate) fn install_service(
+    options: &InstallOptions,
+    start_type: ServiceStartType,
+) -> Result<()> {
     let exe_path = std::env::current_exe().context("Failed to get current executable path")?;
-    let exe_dir = crate::cli::exe_dir().context("无法获取当前可执行文件的所在目录")?;
+    let exe_dir = crate::path_resolver::exe_dir().context("无法获取当前可执行文件的所在目录")?;
     log::debug!("Executable path: {}", exe_path.to_string_lossy());
 
     // 仅当用户显式指定了非默认配置时才把 --config 写入服务命令行
-    let config_arg = if args.config != Args::DEFAULT_CONFIG {
-        Some(args.config.as_str())
+    let config_arg = if options.config != InstallOptions::DEFAULT_CONFIG {
+        Some(options.config.as_str())
     } else {
         None
     };
@@ -302,8 +329,8 @@ pub(crate) fn install_service(args: &Args, start_type: ServiceStartType) -> Resu
         println!("Service updated in place successfully: {}", SERVICE_NAME);
     }
     println!("Start type: {}", start_type.label());
-    println!("Configuration file: {}", args.config);
-    println!("Log directory: {}", args.log_dir);
+    println!("Configuration file: {}", options.config);
+    println!("Log directory: {}", options.log_dir);
     Ok(())
 }
 
@@ -417,7 +444,7 @@ pub(crate) fn stop_service() -> Result<()> {
     // 除了 STOP，还要 QUERY_STATUS：`stop_and_wait_service` 靠轮询状态判断是否到位
     let (_sc_manager, service) = open_scm_and_service(SERVICE_STOP | SERVICE_QUERY_STATUS)?;
 
-    // 只发 ControlService 就返回是不够的：调用方（控制台面板）紧接着会刷新状态，
+    // 只发 ControlService 就返回是不够的：调用方（图形面板）紧接着会刷新状态，
     // 而这一刻 SCM 往往还在报 Running/StopPending，界面就会停在旧状态上。
     // 与 uninstall 走同一条「停止 + 等 STOPPED」的路径，语义保持一致。
     let stopped = unsafe { stop_and_wait_service(service.0) };
@@ -476,6 +503,14 @@ mod tests {
     use std::path::PathBuf;
     use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
     use windows_sys::Win32::System::Services::{QueryServiceConfigW, QUERY_SERVICE_CONFIGW};
+
+    #[test]
+    fn test_install_options_new_uses_default_log_dir() {
+        let options = InstallOptions::new("conf/tasks.toml");
+        assert_eq!(options.config, "conf/tasks.toml");
+        assert_eq!(options.log_dir, InstallOptions::DEFAULT_LOG_DIR);
+        assert_eq!(InstallOptions::DEFAULT_CONFIG, "tasks.toml");
+    }
 
     #[test]
     fn test_build_bin_path_no_spaces_no_config() {

@@ -70,7 +70,7 @@ fn set_token_session(token: HANDLE, session_id: u32) -> bool {
         );
         false
     } else {
-        log::debug!("用户令牌已附加到活动控制台会话 {}", session_id);
+        log::debug!("用户令牌已附加到目标会话 {}", session_id);
         true
     }
 }

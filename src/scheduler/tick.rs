@@ -2,7 +2,7 @@
 //!
 //! 两个阶段（每个 "任务:cron" key）：锚点登记 → 到期投递。
 //! 命中 cron 触发点的锚点登记为 `PendingFire`（可能带随机抖动延迟），
-//! `run_at <= now` 时投递给执行器；错过的计划点直接丢弃，等价传统 cron。
+//! `run_at <= now` 时投递给执行器；错过的计划点按任务 `missed_run` 策略丢弃告警或立即补跑一次。
 
 use super::jitter::random_delay_secs;
 use super::trigger::{drain_due_fires, AnchorProgress, PendingFire};

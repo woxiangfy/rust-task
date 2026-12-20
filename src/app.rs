@@ -165,7 +165,7 @@ pub fn run_from_cli() -> anyhow::Result<()> {
     }
 
     match cli.command {
-        // 双击 exe（无子命令）直接进控制台面板：看状态、注册/卸载、启停/重启。
+        // 双击 exe（无子命令）直接进图形面板：看状态、注册/卸载、启停/重启。
         // 命令行用法仍在 `--help` 与各子命令里，不受影响。
         None => crate::ui::run(),
         Some(Commands::Start {
@@ -313,10 +313,10 @@ async fn wait_for_ctrl_c() {
 fn handle_server_command(command: ServerCommand) -> anyhow::Result<()> {
     match command {
         ServerCommand::Install { config, start_type } => {
-            let args = cli::Args {
-                config: config.unwrap_or_else(|| cli::Args::DEFAULT_CONFIG.to_string()),
-                ..cli::Args::default_for_service()
-            };
+            let options = crate::service::InstallOptions::new(
+                config
+                    .unwrap_or_else(|| crate::service::InstallOptions::DEFAULT_CONFIG.to_string()),
+            );
             // 启动类型在进入服务层之前解析：非法取值属于命令行错误，
             // 不该等到打开 SCM 之后才报出来
             let start_type = crate::win32::service_config::ServiceStartType::parse(&start_type)
@@ -327,7 +327,7 @@ fn handle_server_command(command: ServerCommand) -> anyhow::Result<()> {
                         crate::win32::service_config::ServiceStartType::CHOICES
                     )
                 })?;
-            crate::service::install_service(&args, start_type)
+            crate::service::install_service(&options, start_type)
         }
         ServerCommand::Uninstall => crate::service::uninstall_service(),
         ServerCommand::Start => crate::service::start_service(),

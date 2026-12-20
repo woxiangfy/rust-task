@@ -63,7 +63,7 @@ pub struct App {
 
 impl App {
     pub fn new() -> Self {
-        let logs_dir = actions::exe_dir()
+        let logs_dir = crate::path_resolver::exe_dir()
             .map(|dir| dir.join("logs").display().to_string())
             .unwrap_or_else(|| "—".to_string());
         Self {

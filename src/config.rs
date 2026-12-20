@@ -255,10 +255,17 @@ fn default_concurrency_limit() -> usize {
     10
 }
 
-/// 「刚开机」的默认判定窗口（秒）：300 秒足够覆盖服务「自动」（约 10 秒）、
-/// 「自动(延迟启动)」（约 120 秒）与用户态自启（约 60 秒）三种形态。
+/// 「刚开机」的默认判定窗口（秒）。
+///
+/// 覆盖三种常见自启形态的开机到就绪耗时：服务「自动」约 10 秒、
+/// 「自动(延迟启动)」约 120 秒、用户态自启（Run 键/登录计划任务）约 60 秒。
+///
+/// 常量归属配置层（随 `boot_window_secs` 字段定义），`boot` 只读取配置传入的窗口，
+/// 避免领域模型反向依赖开机触发策略模块。
+pub(crate) const DEFAULT_BOOT_WINDOW_SECS: u64 = 300;
+
 fn default_boot_window_secs() -> u64 {
-    crate::boot::DEFAULT_BOOT_WINDOW_SECS
+    DEFAULT_BOOT_WINDOW_SECS
 }
 
 /// `boot_delay_secs` 的上限（7 天）：拦住误写成年/月量级的配置
@@ -308,7 +315,7 @@ pub struct Task {
     pub jitter_secs: u64,
     /// 错过计划点后的处置策略（默认 `skip`，等价传统 cron 的「错过即丢弃」）
     ///
-    /// 只会真正「错过」在三类场景：系统睡眠/休眠期间、服务被挂起（调试器、性能分析）、
+    /// 只会在三类场景真正「错过」：系统睡眠/休眠期间、服务被挂起（调试器、性能分析），
     /// 或主循环被长时间阻塞。程序重启与配置热重载**不会**补跑——重启前的时间段没有
     /// 可信的「上次处理到哪」，补跑等同于凭空多跑一次。
     #[serde(default)]
@@ -346,15 +353,15 @@ pub struct Action {
     /// 调试输出采集（默认 false = 完全不改变既有行为）
     ///
     /// 开启后：子进程 stdin 接空设备（读即 EOF，避免继承无效句柄导致程序报错），
-    /// stdout/stderr 重定向到 `<日志目录>/debug/<任务>/<程序>-<时间戳>.{out,err}.log`，
-    /// 日志记录文件路径，失败时错误信息取 stderr 末尾内容，便于排查。
+    /// stdout/stderr 重定向到 `<日志目录>/debug/<任务>/<操作名>-<时间戳>-<序号>.{out,err}.log`，
+    /// 并在日志中记录 `[ACTION_OUTPUT]` 路径；失败时错误信息取 stderr 末尾内容，便于排查。
     /// 对 `no_wait = true` 的操作不生效（接管标准流会让常驻进程阻塞或句柄泄漏）。
     #[serde(default)]
     pub debug: bool,
     /// 是否在已登录用户的桌面上显示窗口（默认 false）
     /// 服务运行在 Session 0，普通方式启动的 GUI 程序窗口不可见；
-    /// 设为 true 且配置了 run_as 时，会将用户令牌附加到活动控制台会话、
-    /// 指定桌面 winsta0\default 启动，使窗口显示在登录用户桌面（需服务以本地系统账户运行）
+    /// 设为 true 且配置了 run_as 时，会定位该用户登录的交互式会话，将令牌附加到该会话
+    /// 并指定桌面 winsta0\default 启动，使窗口显示在登录用户桌面（需服务以本地系统账户运行）
     #[serde(default)]
     pub show_window: bool,
     /// 以指定用户身份运行（引用 [users] 中定义的名称）
@@ -871,7 +878,6 @@ fn cron_min_interval_secs(cron_expr: &str, timezone: &Timezone) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::boot::DEFAULT_BOOT_WINDOW_SECS;
 
     /// 路径能力桩：所有路径都可用。校验测试只关心结构逻辑，不该依赖本机装了什么
     struct AllPathsOk;

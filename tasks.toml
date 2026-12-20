@@ -7,8 +7,9 @@
 # ============================================================
 
 # 时区配置
-# 可选值: local (默认), utc, iana("Asia/Shanghai")
+# 可选值: "local"（默认）/ "utc" / { iana = "Asia/Shanghai" }（IANA 名称需用内联表写法）
 timezone = "local"
+# timezone = { iana = "Asia/Shanghai" }
 
 # 开机判定窗口（秒，默认 300）
 # 程序启动时若「距系统开机」不超过该值，才认为本次是「刚开机」，
@@ -39,10 +40,10 @@ keep_files = 10
 # event_log = "warn"
 
 # 用户定义（可选）
-# 说明：此处必须保持注释状态。填入真实占位口令（如 your_password）会让
-# `rust-task validate` 无法验证——口令是否真的可用，需要显式
-# `rust-task validate --verify-credentials` 才会真实登录。
-# 需要 run_as 时，取消注释并填入真实存在的用户与口令。
+# 示例默认保持注释状态，保证示例配置开箱即可通过 `rust-task validate`；
+# 需要 run_as 时取消注释并填入真实存在的用户与口令。
+# 默认的 validate 只做结构与路径校验、不登录；加 `--verify-credentials`
+# 才会按用户逐个真实登录验证凭据。
 # 口令写法二选一（都填或都不填都会被结构校验拒绝）：
 #   password           = 明文，适合本机测试
 #   password_encrypted = DPAPI 密文，本机生成、本机可解，适合配置随包分发
@@ -52,8 +53,6 @@ keep_files = 10
 # domain = "."          # "." = 本地用户，也可指定域名
 # password = "your_password"
 # password_encrypted = "AQAAANCMnd8BFdERjHoAwE/..."
-
-# run_as = "admin"
 
 # ============================================================
 # Cron表达式格式: 秒 分 时 日 月 星期
@@ -269,7 +268,8 @@ skip_if_running = true
 # ------------------------------
 # 示例10: 服务模式下在登录用户桌面显示窗口的 GUI 程序
 # 服务运行在 Session 0，默认启动的 GUI 程序窗口不可见；
-# show_window=true 会把 run_as 用户的令牌附加到活动控制台会话并指定 winsta0\default 桌面。
+# show_window=true 会把 run_as 用户的令牌附加到其登录的交互式会话（活动会话优先、断开次之），
+# 并指定 winsta0\default 桌面。
 # 前提：① 配置 run_as 且该用户就是当前登录桌面的用户；② 服务以本地系统账户安装（默认即是）
 # ------------------------------
 [tasks.gui_on_desktop]
@@ -312,7 +312,7 @@ name = "抖动执行"
 args = ["-n", "1", "223.5.5.5"]
 
 # ------------------------------
-# 示例11b: 漏触发补跑（missed_run = "catchup"）
+# 示例12: 漏触发补跑（missed_run = "catchup"）
 # 默认 "skip" 是传统 cron 语义：系统休眠/主循环停摆后错过的计划点直接丢弃（写 WARN）。
 # 需要「唤醒后立刻补一次」时配 "catchup"，例如每 10 分钟同步一次网络数据。
 # 边界：连续错过多个计划点也只补一次；重启/热重载不补跑；不叠加 jitter_secs。
@@ -332,7 +332,7 @@ name = "同步"
 args = ["-n", "1", "223.5.5.5"]
 
 # ------------------------------
-# 示例12: 串行操作之间留出间隔
+# 示例13: 串行操作之间留出间隔
 # execution_mode = "sequential" 时，前一个操作结束后等待
 # sequential_interval_secs 秒再启动下一个操作（默认 0 = 不等待）。
 # N 个操作共 N-1 处间隔：第一个操作之前、最后一个操作之后都不等待。
@@ -364,21 +364,14 @@ name = "第三步"
 no_wait = true
 
 # ============================================================
-# 运行用户定义（可选）
-# 在 action 中通过 run_as 字段引用此处的用户名
-# domain: "." 表示本地用户，也可指定域名如 "MYDOMAIN"
-# 口令二选一：password（明文）/ password_encrypted（DPAPI 密文，用
-# `rust-task user encrypt` 生成）；同时配置或都不配置会被结构校验拒绝
+# 以指定用户身份运行（可选）
+# 先取消上方「用户定义」中 [users.admin] 的注释并填入真实信息，再启用下方任务；
+# action 的 run_as 字段引用 [users.*] 的表名（本例为 admin）
 # ============================================================
-# [users.admin]
-# username = "administrator"
-# domain = "."
-# password = "your_password"
-# password_encrypted = "AQAAANCMnd8BFdERjHoAwE/..."
 
 # ------------------------------
-# 示例7: 以指定用户身份运行
-# 需要先在上方 [users] 中定义用户
+# 示例14: 以指定用户身份运行
+# 需要先取消上方「用户定义」中 [users.admin] 的注释
 # ------------------------------
 # [tasks.admin_task]
 # name = "管理员任务"
@@ -394,7 +387,7 @@ no_wait = true
 # run_as = "admin"
 
 # ------------------------------
-# 示例8: 开机触发（开机后做一次预热）
+# 示例15: 开机触发（开机后做一次预热）
 # 语义：程序启动时若「距系统开机」不超过 boot_window_secs（默认 300 秒），
 #       判定为刚开机，则在本程序启动 boot_delay_secs 秒后执行一次。
 # 说明：
@@ -459,5 +452,6 @@ no_wait = true
 #                      System32/Windows 目录/PATH 各目录）下查找；
 #                      文件名无扩展名时按 PATHEXT 自动补全（.com/.exe/.bat/.cmd）；
 #                      纯命令名（如 ping、powershell，不含路径分隔符）仍由系统 PATH 解析；
-#                      全部未命中时保留原值交给系统兜底，命中时日志记录"原始路径 -> 实际路径"
+#                      含分隔符的路径全部未命中时该次操作直接失败；
+#                      纯命令名保留原值交由系统 PATH 兜底；命中时日志记录"原始路径 -> 实际路径"
 # ============================================================

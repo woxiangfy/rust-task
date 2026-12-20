@@ -57,7 +57,7 @@
 
 > 代价：GUI 子系统的进程不是 shell 的"前台子进程"，在 `cmd` 里敲 `rust-task start` 会立刻回到提示符（输出随后追加在屏幕上）。要等它跑完再回提示符，用 `start /wait rust-task.exe start`。
 
-面板代码在 `src/ui/`，拆成六个小模块：
+面板代码在 `src/ui/`，拆成六个小模块（另含入口 `mod.rs` 与 `scm/` 子目录）：
 
 | 模块 | 职责 |
 |---|---|

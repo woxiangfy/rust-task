@@ -15,11 +15,11 @@
 - 即启即走：操作可配置 `no_wait = true`，进程启动后不等待退出（运行后即不管），超时与关闭命令对该操作不生效
 - 单实例保护：操作可配置 `skip_if_running = true`，触发时同名程序已在运行则跳过（仅按程序名检测，不比对参数）
 - 输出采集：操作可配置 `debug = true`，把子进程 `stdout`/`stderr` 分别落到日志目录 `debug/` 下的独立文件，失败/超时的错误原因不再只剩一个退出码
-- 桌面窗口：服务（Session 0）中以 `run_as` 启动 GUI 程序时，可配置 `show_window = true` 将进程附加到活动控制台会话，窗口显示在登录用户桌面
+- 桌面窗口：服务（Session 0）中以 `run_as` 启动 GUI 程序时，可配置 `show_window = true` 将进程附加到登录用户所在的交互式会话，窗口显示在登录用户桌面
 - 多用户运行：`run_as` 以指定用户身份执行（基于 `LogonUserW`）
-- 配置热重载：配置文件修改后自动重新加载，无需重启；`[log] level` 与 `[log] event_log` 是运行时开关，保存即生效
-- 时区：`timezone` 可配 `local`（默认）/ `utc` / IANA 名称（如 `Asia/Shanghai`），cron 按该时区的墙钟触发；日志时间戳仍按系统本地时间
-- 日志系统：控制台 + 文件双输出，`[log] format` 可选 `text` / `json`（每行一个对象，供采集器解析）；按 `[log] max_file_size_mb`（默认 10MB）自动轮换，按 `[log] keep_files`（默认 10）保留归档；`[log] event_log` 可把 WARN/ERROR 旁路写入 Windows 事件日志（服务形态下日志文件打不开时的唯一出口）
+- 配置热重载：配置文件修改后自动重新加载，无需重启；`[log] level` 与 `[log] event_log` 是运行时开关，保存即生效（`--log-level` 显式指定时以命令行为准）
+- 时区：`timezone` 可配 `"local"`（默认）/ `"utc"` / `{ iana = "Asia/Shanghai" }`（IANA 名称），cron 按该时区的墙钟触发；日志时间戳仍按系统本地时间
+- 日志系统：控制台 + 文件双输出，`[log] format` 可选 `text` / `json`（每行一个对象，供采集器解析）；按 `[log] max_file_size_mb`（默认 10MB）自动轮换，按 `[log] keep_files`（默认 10）保留归档；`[log] event_log` 可按阈值把日志旁路写入 Windows 事件日志（默认关闭；服务形态下日志文件打不开时的唯一出口）
 - 系统服务：安装 / 卸载 / 启动 / 停止 / 重启 / 状态查询；安装时可指定启动类型（`auto` / `delayed` / `manual` / `disabled`），并写入服务描述与失败自动恢复（5 / 10 / 30 秒依次重启，配置错误导致的非零退出同样触发）
 - 图形面板：双击 exe（无子命令）直接打开一个窗口，显示服务是否注册、运行状态、PID、启动类型与命令行，鼠标点按钮完成注册 / 卸载 / 启动 / 停止 / 重启；面板自身不提权，需要时点「以管理员重启」走 UAC
 
@@ -34,7 +34,9 @@ cargo build --release
 .\target\release\rust-task.exe --help
 ```
 
-> 发布页的 Windows 压缩包包含 `rust-task.exe`、示例配置 `tasks.toml`、`README.md`、`docs/`、`assets/` 与 `LICENSE`。首次使用建议先复制 `tasks.toml` 修改任务，再执行 `rust-task.exe validate` 校验。
+> 发布页的 Windows 压缩包包含 `rust-task.exe`、示例配置 `tasks.toml`、`README.md`、`CHANGELOG.md`、`docs/`、`assets/` 与 `LICENSE`。首次使用建议先复制 `tasks.toml` 修改任务，再执行 `rust-task.exe validate` 校验。
+
+自动化门禁、发布包冒烟与真实 Windows 服务 E2E 见 [CI 与 E2E](docs/ci.md)。
 
 ## 命令一览
 
@@ -102,11 +104,12 @@ rust-task server status
 | [面板说明](docs/panel.md) | 图形面板交互细节、权限模型、设计取舍与模块划分 |
 | [故障排除](docs/troubleshooting.md) | 常见问题与处置 |
 | [项目结构](docs/project-structure.md) | 目录结构与源码模块速览 |
-| [变更日志](CHANGELOG.md) | 版本变更记录（当前 v0.1.11） |
+| [CI 与 E2E](docs/ci.md) | 质量门禁、发布包冒烟、真实服务 E2E 与发版链路 |
+| [变更日志](CHANGELOG.md) | 版本变更记录（当前 v0.1.12） |
 
 ## 版本信息
 
-- 版本：0.1.11
+- 版本：0.1.12
 - 开发语言：Rust 2021（Windows only）
 - 最低 Rust 版本（MSRV）：1.85（由 `tokio` / `windows-sys` / `toml` / `clap` 的 `rust-version` 决定，已在 `Cargo.toml` 显式声明）
 - 许可证：[MIT](LICENSE)

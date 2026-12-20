@@ -1,6 +1,6 @@
 name: CI
 
-# 触发条件：push 到 main/master 分支，以及 pull request
+# 触发条件：push 到 main/master、pull request；供 release.yml 复用；支持手动执行
 on:
   push:
     branches:
@@ -10,14 +10,17 @@ on:
     branches:
       - main
       - master
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# 同一分支/PR 的新推送取消尚未完成的旧任务，节省 CI 额度
+# 同一分支/PR 的新推送取消尚未完成的旧任务，节省 CI 额度；
+# tag/手动触发的发布链路不取消，避免发布中途被打断
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # 并行任务
 jobs:
@@ -25,15 +28,15 @@ jobs:
   fmt:
     name: Format Check (rustfmt)
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Install rustfmt
-        run: rustup component add rustfmt
+        with:
+          components: rustfmt
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -42,23 +45,29 @@ jobs:
   clippy:
     name: Lint (clippy)
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
-      - name: Install clippy
-        run: rustup component add clippy
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
 
       - name: Run clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
   # --- 依赖安全审计 ---
   audit:
     name: Security Audit (cargo-audit)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -74,10 +83,33 @@ jobs:
       - name: Audit dependencies
         run: cargo audit --deny warnings
 
-  # --- 构建 & 测试 ---
-  build_test:
-    name: Build & Test
+  # --- 最低 Rust 版本兼容性 ---
+  msrv:
+    name: MSRV Check (Rust 1.85)
     runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # Cargo.toml 声明 rust-version = "1.85"，用最低支持版本检查全部 target，
+      # 防止新语法或依赖升级悄悄抬高 MSRV
+      - name: Install Rust 1.85 toolchain
+        uses: dtolnay/rust-toolchain@1.85.0
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: msrv
+
+      - name: Check on MSRV
+        run: cargo check --locked --all-targets
+
+  # --- 构建、测试与发布制品冒烟 ---
+  build_test:
+    name: Build, Test & Artifact Smoke
+    runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -85,30 +117,32 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      # 缓存依赖
-      - name: Cache cargo registry
-        uses: actions/cache@v5
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
         with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-registry-
-
-      - name: Cache cargo build
-        uses: actions/cache@v5
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-build-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-build-
+          shared-key: build-test
 
       - name: Build
-        run: cargo build --verbose
+        run: cargo build --locked --verbose
 
       # 示例配置必须能通过结构校验：新增字段忘记同步 tasks.toml 时在此拦下
       - name: Validate sample config
-        run: cargo run -- validate --config tasks.toml
+        run: cargo run --locked --quiet -- validate --config tasks.toml
 
       - name: Run tests
-        run: cargo test --verbose
+        run: cargo test --locked --verbose
 
       - name: Build release
-        run: cargo build --release --verbose
+        run: cargo build --release --locked --verbose
+
+      # 组装与发版完全一致的 zip + SHA256，并对包内 exe 做只读冒烟
+      - name: Package release artifact
+        id: package
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package-release.ps1 -OutputDir "$env:RUNNER_TEMP\rust-task-dist"
+
+      - name: Smoke test release artifact
+        shell: pwsh
+        env:
+          PKG_ZIP: ${{ steps.package.outputs.zip }}
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/smoke-artifact.ps1 -ZipPath "$env:PKG_ZIP"

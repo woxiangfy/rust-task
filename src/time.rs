@@ -1,7 +1,7 @@
 //! 时区配置与运行时时间提供者。
 //!
 //! 独立于配置解析（`config.rs`）单独成模块，职责仅聚焦「时区」：
-//! - [`Timezone`]：配置层的时区声明（local / utc / IANA 名称）；
+//! - [`Timezone`]：配置层的时区声明（`local` / `utc` / `iana` 名称）；
 //! - [`TimezoneProvider`]：运行时依据配置时区给出「当前时刻」，供 cron 触发判断；
 //! - [`SchedulerTime`]：调度器统一使用的时刻类型（带时区与真实偏移）。
 
@@ -32,7 +32,7 @@ pub fn sub_secs(time: &SchedulerTime, secs: i64) -> SchedulerTime {
         .expect("调度时刻减法溢出")
 }
 
-/// 两个时刻的瞬时差（`later - earlier`，单位秒；同秒内纳秒部分截断）。
+/// 两个时刻的瞬时差（`later - earlier`，单位秒；两端各自截断到整秒后相减）。
 pub fn diff_secs(later: &SchedulerTime, earlier: &SchedulerTime) -> i64 {
     later.timestamp().as_second() - earlier.timestamp().as_second()
 }
@@ -52,7 +52,7 @@ pub enum Timezone {
     Local,
     /// 使用UTC时区
     Utc,
-    /// 指定IANA时区（如 "Asia/Shanghai", "America/New_York"）
+    /// 指定 IANA 时区（TOML 写法 `{ iana = "Asia/Shanghai" }`）
     Iana(String),
 }
 

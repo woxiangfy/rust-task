@@ -216,14 +216,11 @@ fn install() -> Result<()> {
         anyhow::bail!("服务已注册，不能重复注册；要换程序路径请先卸载服务");
     }
     let config = config_path().ok_or_else(|| anyhow::anyhow!("未找到 tasks.toml，无法注册服务"))?;
-    let args = crate::cli::Args {
-        config: config.to_string_lossy().to_string(),
-        ..crate::cli::Args::default_for_service()
-    };
+    let options = crate::service::InstallOptions::new(config.to_string_lossy());
     // 面板上只有一个「注册服务」按钮，没有启动类型的选项：按历史行为装成「自动」。
     // 需要「延迟启动 / 手动 / 禁用」时走 CLI：`server install --start-type <TYPE>`。
     crate::service::install_service(
-        &args,
+        &options,
         crate::win32::service_config::ServiceStartType::DEFAULT,
     )
 }
@@ -260,13 +257,7 @@ fn settle(action: Action) {
 /// 配置文件位置：优先 `<exe_dir>\tasks.toml`，其次 `<exe_dir>\config\tasks.toml`
 /// （发布包两种布局都出现过，按顺序探测比硬编码一个更省用户一次改名）。
 pub fn config_path() -> Option<PathBuf> {
-    probe_config(&exe_dir()?)
-}
-
-/// 程序所在目录。面板里「配置探测」与「日志目录展示」都要用，
-/// 而 `current_exe()` 是一次系统调用，不能在每次重绘时重新问一遍。
-pub fn exe_dir() -> Option<PathBuf> {
-    crate::cli::exe_dir()
+    crate::path_resolver::exe_dir().and_then(|dir| probe_config(&dir))
 }
 
 fn probe_config(exe_dir: &Path) -> Option<PathBuf> {

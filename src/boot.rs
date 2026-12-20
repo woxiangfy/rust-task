@@ -21,12 +21,6 @@ use std::time::{Duration, Instant};
 use crate::win32::handle::KernelHandle;
 use crate::win32::toolhelp::{exe_name, for_each_process};
 
-/// 「刚开机」的默认判定窗口（秒）。
-///
-/// 覆盖三种常见自启形态的开机到就绪耗时：服务「自动」约 10 秒、
-/// 「自动(延迟启动)」约 120 秒、用户态自启（Run 键/登录计划任务）约 60 秒。
-pub(crate) const DEFAULT_BOOT_WINDOW_SECS: u64 = 300;
-
 /// 判定结果：本次启动与「刚开机」的关系。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BootDecision {

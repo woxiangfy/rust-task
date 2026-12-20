@@ -2,7 +2,7 @@
 //!
 //! 本文件只放 SCM 的原始 FFI 封装（打开 SCM/服务、状态结构初始化；句柄 RAII 在
 //! [`crate::win32::handle`]）；六个管理命令在 [`admin`]，服务形态的 dispatcher 在
-//! [`runtime`]。控制台面板与 `server ...` 子命令都经由同一组函数，不各写一套 SCM 语义。
+//! [`runtime`]。图形面板与 `server ...` 子命令都经由同一组函数，不各写一套 SCM 语义。
 
 use windows_sys::Win32::System::Services::{
     OpenSCManagerW, OpenServiceW, SC_HANDLE, SERVICE_STATUS,
@@ -10,7 +10,7 @@ use windows_sys::Win32::System::Services::{
 
 use crate::win32::handle::ScHandle;
 
-/// 服务名与显示名：控制台面板（`win32::scm`）查询 SCM 时必须用同一个名字，
+/// 服务名与显示名：图形面板（`win32::scm`）查询 SCM 时必须用同一个名字，
 /// 因此对 crate 内可见，而不是各写一份字符串。
 pub(crate) const SERVICE_NAME: &str = "rust-task";
 pub(crate) const SERVICE_DISPLAY_NAME: &str = "Rust Task Scheduler";
@@ -27,7 +27,7 @@ mod runtime;
 
 pub(crate) use admin::{
     check_service_status, install_service, restart_service, start_service, stop_service,
-    uninstall_service,
+    uninstall_service, InstallOptions,
 };
 pub(crate) use runtime::run_as_service;
 

@@ -13,7 +13,7 @@
 //!
 //! 候选文件名没有扩展名时，按 PATHEXT（默认 `.com/.exe/.bat/.cmd`）逐个补全后再检查。
 //! 纯命令名（不含路径分隔符，如 `ping`）同样可经此模块解析为绝对路径；解析失败时调用方
-//! 应保留原始字符串，交给 `CreateProcess`/系统 PATH 做最终兜底解析。
+//! 对纯命令名保留原始字符串交由系统 PATH 兜底，对含路径分隔符的路径按操作路径不存在处理。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +21,13 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::config::PathEnv;
+
+/// 当前可执行文件所在目录。`current_exe()` 的 `parent()` 推导只在这里做，
+/// 服务注册、UI 配置探测与相对路径展开共用同一份。
+pub(crate) fn exe_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.parent().map(Path::to_path_buf)
+}
 
 /// 生产环境的路径能力：把「真实文件系统 + PATH 探测」注入配置校验。
 ///
@@ -466,6 +473,13 @@ mod tests {
             ".bat".to_string(),
             ".cmd".to_string(),
         ]
+    }
+
+    #[test]
+    fn test_exe_dir_is_existing_absolute_directory() {
+        let dir = exe_dir().expect("测试进程应能取到 exe 目录");
+        assert!(dir.is_absolute(), "exe 目录应为绝对路径: {}", dir.display());
+        assert!(dir.is_dir(), "exe 目录应实际存在: {}", dir.display());
     }
 
     #[test]

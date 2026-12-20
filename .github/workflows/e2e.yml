@@ -1,0 +1,77 @@
+name: E2E
+
+# 真实 Windows 服务生命周期 E2E（发布包 exe + 真实 SCM，需管理员权限）：
+#   - schedule：每日巡检，尽早暴露服务路径回归；
+#   - pull_request：涉及源码 / 构建脚本 / 工具脚本 / 工作流的 PR 提前跑；
+#   - workflow_dispatch / workflow_call：手动或由其他流水线复用。
+# 说明：GitHub 托管 windows-latest 覆盖 SCM / 服务会话 0 / 热重载 / 输出采集；
+# 图形面板、UAC 自提权、run_as 交互会话与真实重启项仍需发版前人工清单覆盖。
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * *'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'tools/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'tasks.toml'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  service_e2e:
+    name: Service E2E (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: e2e
+
+      - name: Build release
+        run: cargo build --release --locked --verbose
+
+      - name: Package release artifact
+        id: package
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package-release.ps1 -OutputDir "$env:RUNNER_TEMP\rust-task-dist"
+
+      - name: Smoke test release artifact
+        shell: pwsh
+        env:
+          PKG_ZIP: ${{ steps.package.outputs.zip }}
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/smoke-artifact.ps1 -ZipPath "$env:PKG_ZIP"
+
+      # 服务名固定为 rust-task；脚本在安装前会检查 SCM，已存在同名服务立即中止，
+      # 仅清理本次运行自己创建的服务。托管 runner 是一次性环境，不存在冲突。
+      - name: E2E service lifecycle
+        shell: pwsh
+        env:
+          PKG_ZIP: ${{ steps.package.outputs.zip }}
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/e2e-service.ps1 -ZipPath "$env:PKG_ZIP" -WorkDir "$env:RUNNER_TEMP\rust-task-e2e"
+
+      - name: Upload E2E logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rust-task-e2e
+          if-no-files-found: ignore

@@ -6,16 +6,16 @@
 ├── Cargo.toml           # 依赖与包元数据
 ├── build.rs             # 构建脚本：把 assets/icon.ico 编成资源链进 exe（缺 rc.exe 时降级）
 ├── LICENSE              # MIT 许可证
-├── README.md            # 项目概览与快速开始
+├── README.md            # 项目概览与编译运行说明
 ├── CHANGELOG.md         # 变更日志（按版本倒序）
 ├── docs\                # 用户文档（配置参考 / 命令行参考 / 日志说明 / 面板 / 故障排除 / 项目结构）
 ├── assets\              # icon.ico（多尺寸）、icon-256.png、panel.png、panel-no-service.png（面板截图）
-├── tools\               # gen_icon.py 图标生成、bmp_to_png.py 预览图转换（纯标准库）
+├── tools\               # gen_icon.py 图标生成、bmp_to_png.py 预览图转换；package-release.ps1 / smoke-artifact.ps1 / e2e-service.ps1（打包、制品冒烟、服务 E2E）
 ├── tasks.toml           # 示例配置文件
-├── .github/workflows/   # CI / Release 流水线
+├── .github/workflows/   # CI 门禁 / 服务 E2E / Release 流水线（ci.yml、e2e.yml、release.yml）
 ├── tests\               # 集成测试（端到端：启动 → 触发 → 停机）
 │   └── scheduler_lifecycle.rs
-└── src\                 # 50 个源文件（约 20k 行，含内联测试）
+└── src\                 # 51 个源文件（约 21k 行，含内联测试）
     ├── main.rs          # 二进制入口（仅调用 app::run_from_cli）
     ├── lib.rs           # 库入口：向集成测试暴露装配代码与配置/日志类型
     ├── app.rs           # 进程级编排：CLI 分发、运行时按需创建、调度器启动与停机收尾
@@ -48,7 +48,7 @@
     │   ├── admin.rs     # install / uninstall / start / stop / restart / status
     │   └── runtime.rs   # 服务 dispatcher、SCM 状态上报（含停机 checkpoint 线程）、调度器生命周期
     ├── single_instance.rs # 具名互斥体单实例保护
-    ├── path_resolver.rs # 相对路径程序自动匹配（Program Files/Users/PATH，结果缓存 60 秒）
+    ├── path_resolver.rs # 相对路径程序自动匹配（Program Files/Users/PATH，结果缓存 60 秒）与 exe 目录定位
     ├── time.rs          # 时区配置、SchedulerTime（jiff ZonedDateTime）与运行时时间提供者
     ├── wchar.rs         # 宽字符（UTF-16）转换工具
     ├── win32\           # Win32 横切薄封装（与任务编排无关）
@@ -63,6 +63,7 @@
     │   ├── service_config.rs # 服务写入侧：启动类型 / 描述 / 失败恢复 / 延迟启动
     │   └── toolhelp.rs  # 进程/线程快照遍历
     └── task_executor.rs # 任务执行编排（TaskExecutor、超时、并发许可、串行间隔）
+        ├── action.rs    # 单操作执行主线（路径解析、目标检查、跳过/超时分支、no_wait 启动）
         ├── process.rs   # 进程启动、PID 查询、进程树与 Job Object 终止
         ├── output.rs    # 输出解码（UTF-8/GBK）与退出结果处理
         ├── shutdown.rs  # 关闭命令/窗口消息优雅关闭编排

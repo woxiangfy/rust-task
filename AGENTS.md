@@ -12,17 +12,17 @@
 
 | 路径 | 类型 | 说明 |
 | --- | --- | --- |
-| `src/` | 源码 | 库（`lib.rs`）+ 二进制（`main.rs`，仅一行调用 `app::run_from_cli`）共 50 个 `.rs` 文件 |
+| `src/` | 源码 | 库（`lib.rs`）+ 二进制（`main.rs`，仅一行调用 `app::run_from_cli`）共 51 个 `.rs` 文件 |
 | `tests/` | 集成测试 | 端到端测试（`scheduler_lifecycle.rs`：启动 → 触发 → 停机）；单元测试内联在 `src/` 各模块 `#[cfg(test)]` 中 |
 | `assets/` | 资源 | `icon.ico`、`icon-256.png`、面板截图 `panel.png` / `panel-no-service.png` |
-| `tools/` | 脚本 | `gen_icon.py`（图标生成）、`bmp_to_png.py`（预览图转换），纯 Python 标准库 |
+| `tools/` | 脚本 | `gen_icon.py`（图标生成）、`bmp_to_png.py`（预览图转换），纯 Python 标准库；`package-release.ps1`（发布打包 + SHA256）、`smoke-artifact.ps1`（制品冒烟）、`e2e-service.ps1`（真实服务生命周期 E2E，需管理员且仅限一次性/专用机器），PowerShell 7 |
 | `docs/` | 用户文档 | 随仓库公开的专题文档：配置参考、命令行参考、日志说明、面板、故障排除、项目结构 |
 | `doc/` | 本地设计文档 | 设计方案与架构审查报告（已列入 `.gitignore`，不随仓库公开） |
 | `logs/` | 运行产物 | 默认日志输出目录（已列入 `.gitignore`，勿提交） |
-| `.github/workflows/` | CI/CD | `ci.yml`（fmt / clippy / cargo-audit / validate / build & test & release）与 `release.yml`（`v*` tag：版本校验 → 测试 → 构建 → 发包） |
+| `.github/workflows/` | CI/CD | `ci.yml`（push/PR/reusable/手动：fmt / clippy / cargo-audit / MSRV 1.85 / validate / build & test / 发布制品打包与冒烟）；`e2e.yml`（PR 路径触发 / 每日 / 手动 / reusable：真实 SCM 服务生命周期 E2E）；`release.yml`（`v*` tag：复用 CI 门禁 → tag/版本/CHANGELOG 校验 → 构建打包 → 制品冒烟与 E2E → 发包） |
 | `tasks.toml` | 示例配置 | 随包示例配置，应能直接通过 `validate` |
-| `README.md` | 项目首页 | 概览、功能特性、快速开始、常用命令、面板简介、文档导航、许可证 |
-| `CHANGELOG.md` | 变更日志 | 按版本倒序的详细变更记录（当前 v0.1.11），不受体积红线约束 |
+| `README.md` | 项目首页 | 概览、功能特性、编译与运行、常用命令、面板简介、文档导航、许可证 |
+| `CHANGELOG.md` | 变更日志 | 按版本倒序的详细变更记录（当前 v0.1.12），不受体积红线约束 |
 | `LICENSE` | 许可证 | MIT（版权行 `rust-task contributors`，年份 2026） |
 | `build.rs` | 构建脚本 | 调用系统 `rc.exe` 将 `assets/icon.ico` 编入 exe；缺工具链时降级告警，不让构建失败 |
 
@@ -35,7 +35,7 @@
 | `app.rs` / `runtime.rs` / `cli.rs` | 进程级编排、CLI 分发、启动装配与停机收尾 |
 | `config.rs` | 配置结构（`#[serde(deny_unknown_fields)]`）、结构校验、路径告警 |
 | `scheduler/` | Cron 调度：`tick.rs`（轮询）、`trigger.rs`（锚点/漏触发）、`jitter.rs`、`reload.rs`（热重载） |
-| `task_executor/` | 执行编排：`process.rs`（进程树/Job Object）、`output.rs`、`shutdown.rs`、`run_as/`（令牌/会话） |
+| `task_executor/` | 执行编排：`action.rs`（单操作执行主线）、`process.rs`（进程树/Job Object）、`output.rs`、`shutdown.rs`、`run_as/`（令牌/会话） |
 | `service.rs` / `service/` | Windows 服务：`admin.rs`（install 等）、`runtime.rs`（SCM 上报/停机 checkpoint） |
 | `ui/` | 图形面板：`window.rs`、`paint.rs`、`style.rs`、`actions.rs`、`model.rs`、`scm/` |
 | `logger.rs` | 单一日志写者：控制台 + 文件、轮换、text/json 行格式、事件日志旁路 |
@@ -54,7 +54,8 @@
 - **静态检查**：`cargo clippy --all-targets -- -D warnings`
 - **验证配置**：`cargo run -- validate`（默认只校验结构与路径；`--verify-credentials` 会真实登录，谨慎使用）
 - **生成图标**：`python tools/gen_icon.py`（产物 `assets/icon.ico`、`assets/icon-256.png`）
-- **CI 门禁**（`.github/workflows/ci.yml`，提交前应全部通过）：`rustfmt`、`clippy -D warnings`、`cargo-audit` 依赖安全审计、`cargo build` + `cargo test` + `cargo build --release`
+- **CI 门禁**（`.github/workflows/ci.yml`，提交前应全部通过）：`rustfmt`、`clippy --locked -D warnings`、`cargo-audit` 依赖安全审计、MSRV 1.85 `cargo check --locked --all-targets`、`cargo build` + `validate` + `cargo test` + `cargo build --release`、`tools/package-release.ps1` + `tools/smoke-artifact.ps1` 制品冒烟；提交前本地复现见 `docs/ci.md`
+- **真实服务 E2E（手动/CI 专用）**：`pwsh -NoProfile -File tools/e2e-service.ps1 -ZipPath <发布包.zip>`（需管理员，且本机不得已有 `rust-task` 服务；脚本会保护性中止，仅限一次性 runner/专用测试机）
 
 ## 四、开发与交付约定
 
@@ -116,18 +117,20 @@
 
 | 文档名称 | 相对路径 | 说明 |
 | --- | --- | --- |
-| 项目首页 | `README.md` | 概览、功能特性、快速开始、命令一览、面板简介、文档导航 |
+| 项目首页 | `README.md` | 概览、功能特性、编译与运行、命令一览、面板简介、文档导航 |
 | 配置参考 | `docs/configuration.md` | 配置文件格式、Cron 表达式、开机触发、漏触发处理 |
 | 命令行参考 | `docs/cli-reference.md` | `start` 选项、`server` 子命令、单实例与热重载行为 |
 | 日志说明 | `docs/logging.md` | 轮换策略、行格式、JSON 日志、Windows 事件日志通道、级别约定 |
 | 面板说明 | `docs/panel.md` | 图形面板交互细节、权限模型、设计取舍与模块划分 |
 | 故障排除 | `docs/troubleshooting.md` | 常见问题与处置 |
-| 项目结构 | `docs/project-structure.md` | 目录结构与 49 个源文件速览 |
-| 变更日志 | `CHANGELOG.md` | 按版本倒序的详细变更记录（当前 v0.1.11） |
+| 项目结构 | `docs/project-structure.md` | 目录结构与 51 个源文件速览 |
+| CI 与 E2E | `docs/ci.md` | 工作流门禁、发布包冒烟、真实服务 E2E 范围与本地复现 |
+| 变更日志 | `CHANGELOG.md` | 按版本倒序的详细变更记录（当前 v0.1.12） |
 | 许可证 | `LICENSE` | MIT |
 | 开机触发设计 | `doc/design-boot-trigger.md` | `boot_delay_secs` / `boot_window_secs` 语义与实现方案（已实现，本地） |
 | 控制面设计 | `doc/design-control-plane.md` | 图形面板 / 服务管理控制面设计（本地） |
-| 架构审查报告 | `doc/architecture-review.md` | 最近一次架构与组织结构审查（含状态注记，本地） |
+| 架构审查报告（本轮） | `doc/architecture-review-2026-12-19.md` | v0.1.11 架构与组织结构审查（本地） |
+| 架构审查报告（上轮） | `doc/architecture-review.md` | v0.1.4 审查快照 + 2026-12-05 再复核（含状态注记，本地） |
 | 早期审查归档 | `doc/architecture-review-2026-10-26.md`、`doc/architecture-review-2026-10-26-r2.md` | 历史审查快照（本地） |
 | 研究报告 | `doc/rust-task-research/rust-task-research.html` | 项目 HTML 版研究报告及配套资源（本地） |
 | 示例配置 | `tasks.toml` | 随包配置示例，所有新增字段须在此演示 |
@@ -136,6 +139,6 @@
 
 ## 七、变更记录规范
 
-- 变更记录统一写入根目录 `CHANGELOG.md`（独立文件，不再放在 `README.md` 内），按版本倒序组织，版本号以 `Cargo.toml` 的 `version` 为准（当前 `0.1.11`）。
+- 变更记录统一写入根目录 `CHANGELOG.md`（独立文件，不再放在 `README.md` 内），按版本倒序组织，版本号以 `Cargo.toml` 的 `version` 为准（当前 `0.1.12`）。
 - 完成实质性代码修改、重构或配置变更后，**必须**在 `CHANGELOG.md` 顶部当前版本条目（`## vX.Y.Z ...`）下补充记录（标注 `[P0 修复]` / `[新功能]` / `[健壮性]` 等类别，说明影响与验证结果）；同步更新 `Cargo.toml` 版本号（如需发版），并保持 `README.md` 与 `docs/` 对应章节与实现一致。
 - 变更记录不受体积红线约束。

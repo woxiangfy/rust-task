@@ -338,13 +338,6 @@ pub fn resolve_bool_option(
     }
 }
 
-/// 当前可执行文件所在目录。`current_exe()` 的 `parent()` 推导只在这里做，
-/// 服务注册、UI 配置探测与相对路径展开共用同一份。
-pub fn exe_dir() -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    exe.parent().map(std::path::Path::to_path_buf)
-}
-
 /// 把相对路径按**可执行文件所在目录**转成绝对路径，绝对路径原样返回。
 ///
 /// 服务运行时工作目录是 `C:\Windows\System32`，服务管理器注册的命令行里若带相对
@@ -354,7 +347,7 @@ pub fn absolute_under_exe(raw: &str) -> String {
     if path.is_absolute() {
         return raw.to_string();
     }
-    exe_dir()
+    crate::path_resolver::exe_dir()
         .map(|dir| dir.join(path).to_string_lossy().to_string())
         .unwrap_or_else(|| raw.to_string())
 }
@@ -386,6 +379,7 @@ impl Cli {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::path_resolver::exe_dir;
 
     #[test]
     fn test_default_args_are_console_and_file() {
@@ -633,6 +627,7 @@ path = "cmd"
         let expected = exe_dir()
             .expect("测试进程应能取到 exe 目录")
             .join("cli-logs");
+
         assert_eq!(
             std::path::PathBuf::from(&args.log_dir),
             expected,

@@ -3,9 +3,23 @@
 > 返回 [README](README.md)
 
 
-## v0.1.11（当前版本；v0.1.3 之后未打 tag，本节累计 0.1.4 → 0.1.11）
+## v0.1.12（2026-12-20）
 
-> 版本号以 `Cargo.toml` 为准（0.1.11）。`git tag` 最新只到 v0.1.2，中间的变更全部记在本节。
+- **[CI/发布门禁]** **补齐发版前测试覆盖：真实制品冒烟 + 真实 Windows 服务 E2E**：① `tools/package-release.ps1` 统一组装发布 zip 与 `.sha256`（`target\dist` 或指定目录），`tools/smoke-artifact.ps1` 校验包内容/哈希并在解压后的发布包 exe 上运行 `--version` / `--help` / `validate` / `info` / `list` 及坏配置负例；② `tools/e2e-service.ps1` 在真实 SCM 上对发布包执行 安装(manual) → 启动 → 任务触发 + `debug` 输出采集 → 服务态热重载 → 重启 → 停止（起止计数一致、无 FAILED）→ 原地更新为 auto → 卸载，开始前检查并拒绝已有 `rust-task` 服务，`finally` 兜底清理且失败保留日志；③ `ci.yml` 增加 `workflow_call`/`workflow_dispatch`、全量 `--locked`、job 超时、MSRV 1.85 `cargo check --locked --all-targets`、`Swatinem/rust-cache` 与发布制品打包冒烟；④ 新增 `e2e.yml`（涉及源码/构建/工具的 PR、每日定时、手动、reusable），`release.yml` 改为先复用 `ci.yml` 全部门禁，再校验 tag/版本/`CHANGELOG.md`，对**即将发布的同一份 zip** 完成冒烟与真实服务 E2E 后才创建 GitHub Release，失败时上传 E2E 日志；⑤ 新增 `docs/ci.md` 并同步 README / AGENTS / 项目结构说明。本地验证：`fmt --check`、`clippy --locked -D warnings`、327 单元 + 6 集成测试全绿；打包 + 制品冒烟通过（含坏配置退出码 1）；E2E 保护性中止在已有服务机器上符合预期（完整 SCM 链路由 `e2e.yml` / 发版流水线在一次性 runner 执行）；三份工作流 YAML 解析通过
+
+- **[文档/注释]** 修正配置示例与说明中的事实偏差：IANA 时区 TOML 写法（`timezone = { iana = "Asia/Shanghai" }`，此前误写为非法的 `iana("...")`）、`--log-dir` / `--log-level` 的默认来源、事件日志通道阈值范围与日志级别约定、`debug = true` 输出文件名（补全 `-<序号>`）、单实例互斥体 Local 回退与延迟启动标记写入条件；面板文档与源码注释统一为「图形面板」措辞，补齐服务配置写入项、路径解析失败边界、`missed_run` 模块说明与 `show_window` 会话选择描述；`tasks.toml` 修正重复示例编号与重复 `[users.admin]` 定义并澄清占位口令与 `validate` 默认不登录语义；README / Release 发布包清单补上 `CHANGELOG.md`。纯文档与注释变更，无行为变化
+
+- **[重构]** **`task_executor` 拆分出 `action` 子模块**：把单操作执行主线（`execute_single_action`、`execute_action_no_wait`、`unusable_target`、`action_display_name` 及对应测试）下沉到 `src/task_executor/action.rs`（私有 `mod action;`，仅 `pub(super)` 暴露两个入口，crate 外 API 零变化）；主文件保留任务级编排（运行注册表、任务级 Job Object、全局超时、并行/串行调度），生产代码由 720 行降至 367 行。同步更新 `AGENTS.md`、`docs/project-structure.md`（源文件计数 50 → 51）与审查状态注记；327 单元（6 ignored 预览用例）+ 6 集成测试、`fmt --check`、`clippy -D warnings` 全绿
+
+- **[重构]** **收敛两处跨层依赖**：① 服务安装参数从 `cli::Args` 收窄为 `InstallOptions { config, log_dir }`（`service/admin.rs`），面板与 `server install` 直接构造，不再伪造整套运行参数；`exe_dir` 迁入 `path_resolver`，删除 `ui::actions::exe_dir` 薄转发，`service → cli` 仅余 `service/runtime.rs` 一处。② 将 `DEFAULT_BOOT_WINDOW_SECS` 从 `boot` 归位 `config`，消除 `config → boot` 反向依赖（`config → win32` 凭据调用按架构审查建议保持）。新增 2 个测试（`InstallOptions` 默认值、`exe_dir` 为存在的绝对目录），327 单元 + 6 集成测试、`fmt --check`、`clippy -D warnings` 全绿
+
+- **[依赖]** **`tokio` 由 `features = ["full"]` 收窄为实际使用的 6 项**（`rt-multi-thread` / `macros` / `time` / `sync` / `process` / `signal`，`Cargo.toml` 附注释说明用途）：全仓未用 `net` / `fs` / `io`，收窄后 `Cargo.lock` 少 5 个传递包（`socket2` / `parking_lot` / `parking_lot_core` / `lock_api` / `redox_syscall`），`mio` 因 `process` 仍需保留；325 单元 + 6 集成测试、`fmt --check`、`clippy -D warnings` 全绿。同步修正 `AGENTS.md` 文档索引中"49 个源文件"的过期计数
+
+- **[依赖]** **依赖与 `Cargo.lock` 对齐 crates.io 最新稳定版**：`tokio` 1.54.1 → 1.54.2，同步更新传递依赖 `indexmap` 2.14.2 → 2.15.0、`libc` 0.2.191 → 0.2.192、`memchr` 2.8.3 → 2.8.4、`mio` 1.2.5 → 1.2.6、`signal-hook-registry` 1.4.8 → 1.4.9；其余直接依赖（`serde` 1.0.230、`toml` 1.2.3、`jiff` 1.1.1、`log` 0.4.35、`anyhow` 1.0.105、`thiserror` 2.0.21、`futures` 0.3.34、`clap` 4.6.10、`windows-service` 0.8.1、`windows-sys` 0.101.0、`encoding_rs` 0.8.44）经逐一核对均为最新稳定版，`Cargo.toml` 版本约束无需改动；`cargo update --dry-run` 不再有可更新项
+
+## v0.1.11（2026-12-19）
+
+> v0.1.3 之后长期未打 tag，v0.1.4 → v0.1.11 的变更累计记录于本节，随 v0.1.11 一并发布，版本号以 `Cargo.toml` 为准。
 
 - **[依赖与安全审计]** **`chrono` / `chrono-tz` / `cron` 全部移除，Cron 引擎改为自实现**：上一版 CI 的 `cargo-audit` 报了 5 条告警——`chrono`（RUSTSEC-2026-0543）与 `chrono-tz`（RUSTSEC-2026-0555）已停止维护（所有版本受影响、无修复版本），`serde` / `serde_core` / `serde_derive 1.0.229` 被 crates.io 撤回（yanked）。处理方式：① 时间与 IANA 时区改用 `jiff 1.1`（推荐替代品，启用 `tzdb-bundle-always` 内置 tzdb，`SchedulerTime` 由 `DateTime<FixedOffset>` 换成 `ZonedDateTime`，跨夏令时偏移自动正确；`src/time.rs` 同时提供 `add_secs`/`sub_secs`/`diff_secs`/`diff_millis`）；② 曾尝试 `croner 5.1`（`jiff` 后端），但它把 `chrono` 声明为**可选依赖**——即使禁用其 chrono feature，Cargo.lock 仍会解析出 chrono 条目并继续触发 unmaintained 告警，故最终删除该依赖，在 `src/cron_expr.rs` 自实现解析与 `find_next_occurrence`（Quartz 风格 6 字段 + 可选第 7 字段年份、星期 1-7=周日-周六且拒绝 0、日与星期「与」语义、`* - , /` 与日/星期 `?`、月份与星期英文名、夏令时回拨顺延），对外契约与文档完全不变；③ `serde` 系列升级至 `1.0.230`（非 yanked）；④ 审计任务从 `rustsec/audit-check@v2` 改为 `taiki-e/install-action@v2` 安装 `cargo-audit` 后直接运行 `cargo audit --deny warnings`：既去掉 `checks: write` 权限，也消除该 action 的 Node.js 20 运行时弃用告警，且今后任何漏洞/未维护/撤回/不健全告警都会直接让 CI 失败。`Cargo.lock` 中 `chrono`/`chrono-tz`/`cron`/`winnow`（cron 传递依赖）已完全消失。新增 10 组 cron 解析/触发测试（含公历跨闰年、可选年份、永不成立表达式限时返回错误等），全套 325 单元 + 6 集成测试通过，`fmt --check` / `clippy -D warnings` 全绿
 

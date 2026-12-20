@@ -13,10 +13,24 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
+  # 发版前先复用完整 CI 门禁（fmt / clippy / audit / MSRV / 测试 / 制品冒烟），
+  # 避免 tag 指到未通过检查的提交也能发布
+  ci:
+    name: CI Gates
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   release:
-    name: Build & Release (Windows)
+    name: Build, E2E & Release (Windows)
+    needs: ci
     runs-on: windows-latest
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -24,82 +38,64 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache cargo registry
-        uses: actions/cache@v5
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
         with:
-          path: ~/.cargo/registry
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-registry-
+          shared-key: release
 
-      - name: Cache cargo build
-        uses: actions/cache@v5
-        with:
-          path: target
-          key: ${{ runner.os }}-cargo-build-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-build-
-
-      # tag 必须与 Cargo.toml 的 version 一致，避免打出 tag 与内容不符的包
-      - name: Check tag matches Cargo.toml version
+      # tag 必须与 Cargo.toml 的 version 一致，且 CHANGELOG 已登记该版本，
+      # 避免打出 tag、版本号与变更记录互不相符的包
+      - name: Check tag, version & CHANGELOG
         shell: pwsh
         run: |
-          $meta = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
-          $ver = $meta.packages[0].version
-          $expected = "v$ver"
-          if ("${{ github.ref_name }}" -ne $expected) {
-            throw "tag '${{ github.ref_name }}' 与 Cargo.toml version '$ver' 不一致（应打 tag $expected）"
+          # cargo metadata 输出 UTF-8（含中文 description），统一解码避免当前代码页破坏 JSON
+          $OutputEncoding = [Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+          $raw = & cargo metadata --locked --format-version 1 --no-deps
+          if ($LASTEXITCODE -ne 0) { throw "cargo metadata 失败" }
+          $meta = ($raw | Out-String) | ConvertFrom-Json
+          $ver = [string]$meta.packages[0].version
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -ne "v$ver") {
+            throw "tag '$tag' 与 Cargo.toml version '$ver' 不一致（应打 tag v$ver）"
           }
-
-      # 发版前必须全量测试通过，避免带病发布
-      - name: Run tests
-        run: cargo test --verbose
+          $changelog = Get-Content -LiteralPath CHANGELOG.md -Raw -Encoding utf8
+          $pattern = '(?m)^## v' + [regex]::Escape($ver) + '(\s|（|\()'
+          if ($changelog -notmatch $pattern) {
+            throw "CHANGELOG.md 缺少 v$ver 的版本小节（应以 ## v$ver 开头）"
+          }
+          Write-Host "版本与变更日志校验通过: $tag"
 
       - name: Build release binary
-        run: cargo build --release --verbose
+        run: cargo build --release --locked --verbose
 
-      # 用 cargo metadata 读取包名和版本（官方 JSON 输出，跨平台稳定）
-      - name: Set artifact name
-        id: names
+      # 组装发布包与 SHA256；release 发布的就是这份 zip，后续直接对它做冒烟与 E2E
+      - name: Package release artifact
+        id: package
         shell: pwsh
-        run: |
-          $meta = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
-          $pkg = $meta.packages[0].name
-          $ver = $meta.packages[0].version
-          $tag = "${pkg}-v${ver}-windows-x86_64"
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "bin=${pkg}.exe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/package-release.ps1 -OutputDir "target\dist"
 
-      # 组装发布目录：exe + 示例配置 + 用户文档 + 许可证
-      - name: Create artifact directory
+      - name: Smoke test release artifact
         shell: pwsh
-        run: |
-          $tag = "${{ steps.names.outputs.tag }}"
-          New-Item -ItemType Directory -Path $tag | Out-Null
-          Copy-Item "target\release\${{ steps.names.outputs.bin }}" $tag
-          $extras = @("tasks.toml", "README.md", "CHANGELOG.md", "LICENSE")
-          foreach ($item in $extras) {
-            if (Test-Path $item) { Copy-Item $item $tag }
-          }
-          # 附带 docs/ 与 assets/，解压后 README 与专题文档中的相对链接/截图仍可打开
-          foreach ($dir in @("docs", "assets")) {
-            if (Test-Path $dir) { Copy-Item $dir -Destination $tag -Recurse }
-          }
+        env:
+          PKG_ZIP: ${{ steps.package.outputs.zip }}
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/smoke-artifact.ps1 -ZipPath "$env:PKG_ZIP"
 
-      - name: Archive artifact
+      # 发版前真实服务生命周期实测：安装 → 启动/触发/输出采集 → 热重载 → 重启
+      # → 停止 → 原地更新 → 卸载；任何一步失败都不会创建 GitHub Release
+      - name: E2E service lifecycle
         shell: pwsh
-        run: |
-          $tag = "${{ steps.names.outputs.tag }}"
-          Compress-Archive -Path "$tag\*" -DestinationPath "${tag}.zip" -Force
+        env:
+          PKG_ZIP: ${{ steps.package.outputs.zip }}
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File tools/e2e-service.ps1 -ZipPath "$env:PKG_ZIP" -WorkDir "$env:RUNNER_TEMP\rust-task-e2e"
 
-      # 生成 SHA256 校验和：发布包可被中途替换，校验和是使用者唯一能自查的依据
-      # 验证方式：Get-FileHash -Algorithm SHA256 .\<zip> 与 Release 页上的值比对
-      - name: Compute SHA256 checksum
-        id: sha
-        shell: pwsh
-        run: |
-          $zip = "${{ steps.names.outputs.tag }}.zip"
-          $hash = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
-          "$hash  $zip" | Out-File -FilePath "$zip.sha256" -Encoding ascii
-          "sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+      - name: Upload E2E logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-e2e-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rust-task-e2e
+          if-no-files-found: ignore
 
       # 创建 Release 并上传附件（softprops/action-gh-release 是目前最稳定的官方推荐）
       - name: Create GitHub Release & Upload
@@ -112,15 +108,15 @@ jobs:
 
             **平台：** Windows x86_64
 
-            **附件：** `${{ steps.names.outputs.tag }}.zip`（含 `rust-task.exe`、`tasks.toml` 示例、`README.md`、`docs/`、`assets/` 与 `LICENSE`）
+            **附件：** `${{ steps.package.outputs.zip_name }}`（含 `rust-task.exe`、`tasks.toml` 示例、`README.md`、`CHANGELOG.md`、`docs/`、`assets/` 与 `LICENSE`）
 
-            **SHA256：** `${{ steps.sha.outputs.sha256 }}`
+            **SHA256：** `${{ steps.package.outputs.sha256 }}`
 
-            > 校验：`Get-FileHash -Algorithm SHA256 .\${{ steps.names.outputs.tag }}.zip`，与上方值比对
+            > 校验：`Get-FileHash -Algorithm SHA256 .\${{ steps.package.outputs.zip_name }}`，与上方值比对
             > 此 Release 由 GitHub Actions 自动生成
           files: |
-            ${{ steps.names.outputs.tag }}.zip
-            ${{ steps.names.outputs.tag }}.zip.sha256
+            target/dist/${{ steps.package.outputs.zip_name }}
+            target/dist/${{ steps.package.outputs.checksum_name }}
           draft: false
           prerelease: false
         env:

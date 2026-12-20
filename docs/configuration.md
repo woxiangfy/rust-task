@@ -7,9 +7,10 @@
 TOML 格式，默认文件 `tasks.toml`。命令行参数优先级高于配置文件。
 
 ```toml
-# 时区：local（默认）/ utc / iana("Asia/Shanghai")
+# 时区：local（默认）/ utc / { iana = "Asia/Shanghai" }
 # cron 按该时区的墙钟触发；日志时间戳仍按系统本地时间（带偏移，便于与系统事件对齐）
 timezone = "local"
+# timezone = { iana = "Asia/Shanghai" }
 
 # 判定「刚开机」的窗口（秒，默认 300，必须大于 0）
 # 程序启动时「距系统开机」不超过该值才认为本次是刚开机，boot_delay_secs 才会生效

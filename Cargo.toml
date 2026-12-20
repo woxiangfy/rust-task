@@ -1,6 +1,6 @@
 [package]
 name = "rust-task"
-version = "0.1.11"
+version = "0.1.12"
 edition = "2021"
 description = "Windows 定时任务调度器：TOML 配置、6 字段 Cron、系统服务托管、超时与输出采集、图形面板"
 license = "MIT"
@@ -22,7 +22,11 @@ codegen-units = 1
 strip = "symbols"
 
 [dependencies]
-tokio = { version = "1", features = ["full"] }
+# 只启用到实际用到的 feature（不再用 "full"）：
+# rt-multi-thread：start / 服务自建的运行时；macros：tokio::select! 与 #[tokio::test]；
+# time：sleep / timeout；sync：RwLock / Semaphore / oneshot；
+# process：子进程执行；signal：Ctrl+C。无 net / fs，故不引入 socket2。
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "process", "signal"] }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 jiff = { version = "1", features = ["tzdb-bundle-always"] }
