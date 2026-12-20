@@ -21,7 +21,7 @@
 | `fmt` | `cargo fmt --all -- --check`（Rust stable + rustfmt） |
 | `clippy` | `cargo clippy --locked --all-targets -- -D warnings` |
 | `audit` | `cargo audit --deny warnings`（漏洞、未维护、撤回、不健全依赖） |
-| `msrv` | 用 Rust 1.85.0 执行 `cargo check --locked --all-targets`，守住 `Cargo.toml` 的 `rust-version` |
+| `msrv` | 用 Rust 1.88.0 执行 `cargo check --locked --all-targets`，守住 `Cargo.toml` 的 `rust-version` |
 | `build_test` | `cargo build --locked`、`validate --config tasks.toml`、`cargo test --locked`、`cargo build --release --locked`，再打包发布制品并做冒烟 |
 
 `build_test` 末尾的两个脚本与发版使用同一套逻辑，避免「CI 能跑、发出来的 zip 却不一样」：

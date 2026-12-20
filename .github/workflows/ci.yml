@@ -85,17 +85,17 @@ jobs:
 
   # --- 最低 Rust 版本兼容性 ---
   msrv:
-    name: MSRV Check (Rust 1.85)
+    name: MSRV Check (Rust 1.88)
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
-      # Cargo.toml 声明 rust-version = "1.85"，用最低支持版本检查全部 target，
+      # Cargo.toml 声明 rust-version = "1.88"，用最低支持版本检查全部 target，
       # 防止新语法或依赖升级悄悄抬高 MSRV
-      - name: Install Rust 1.85 toolchain
-        uses: dtolnay/rust-toolchain@1.85.0
+      - name: Install Rust 1.88 toolchain
+        uses: dtolnay/rust-toolchain@1.88.0
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2

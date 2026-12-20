@@ -17,6 +17,8 @@
 
 - **[依赖]** **依赖与 `Cargo.lock` 对齐 crates.io 最新稳定版**：`tokio` 1.54.1 → 1.54.2，同步更新传递依赖 `indexmap` 2.14.2 → 2.15.0、`libc` 0.2.191 → 0.2.192、`memchr` 2.8.3 → 2.8.4、`mio` 1.2.5 → 1.2.6、`signal-hook-registry` 1.4.8 → 1.4.9；其余直接依赖（`serde` 1.0.230、`toml` 1.2.3、`jiff` 1.1.1、`log` 0.4.35、`anyhow` 1.0.105、`thiserror` 2.0.21、`futures` 0.3.34、`clap` 4.6.10、`windows-service` 0.8.1、`windows-sys` 0.101.0、`encoding_rs` 0.8.44）经逐一核对均为最新稳定版，`Cargo.toml` 版本约束无需改动；`cargo update --dry-run` 不再有可更新项
 
+- **[CI/修复]** **发版验证修正两项门禁问题**：① `encoding_rs 0.8.44` 声明 `rust-version = "1.88"`，此前声明的 MSRV 1.85 与之不符（新加的 MSRV 门禁在 CI 拦下），将 `Cargo.toml`、`ci.yml`、README / AGENTS / `docs/ci.md` 统一对齐到 1.88；② `tools/e2e-service.ps1` 轮询服务日志时用 `[IO.File]::ReadAllText`（默认 `FileShare.Read`）读取正被服务写句柄持有的日志会触发共享冲突，异常又被 `catch` 静默吞掉导致等待恒定超时，新增 `Read-SharedText`（`FileShare.ReadWrite | Delete`）用于主日志与 debug 输出读取
+
 ## v0.1.11（2026-12-19）
 
 > v0.1.3 之后长期未打 tag，v0.1.4 → v0.1.11 的变更累计记录于本节，随 v0.1.11 一并发布，版本号以 `Cargo.toml` 为准。

@@ -6,7 +6,7 @@
 
 - **项目名称**：rust-task（Windows 定时任务调度器）
 - **核心定位**：通过 TOML 配置文件管理定时任务的 Windows 服务 / CLI 工具。支持 6 字段 Cron（Quartz 风格）、开机触发、并行/串行执行、任务与操作级超时、输出采集、指定用户执行（`run_as`）、配置热重载、日志轮换与 JSON 行格式；无参数启动时弹出 Win32 自绘图形面板管理服务（注册/卸载/启停/重启）
-- **技术栈**：Rust 2021，**仅支持 Windows**，MSRV 1.85（由依赖的 `rust-version` 决定，已在 `Cargo.toml` 显式声明）；`tokio`（仅 `start` / 服务路径自建运行时）、`windows-sys 0.101`（全部 Win32 FFI 唯一来源，不再使用 `winapi`）、`toml` / `jiff`（时间与内置 IANA 时区库）、`clap 4`、`windows-service`、`serde` / `anyhow` / `thiserror` / `futures` / `log` / `encoding_rs`。Cron 表达式解析与触发时刻计算由 `src/cron_expr.rs` 自实现（Quartz 风格 6 字段 + 可选年份，已替换停止维护的 `chrono` / `chrono-tz` / `cron`）
+- **技术栈**：Rust 2021，**仅支持 Windows**，MSRV 1.88（由依赖的 `rust-version` 决定，已在 `Cargo.toml` 显式声明）；`tokio`（仅 `start` / 服务路径自建运行时）、`windows-sys 0.101`（全部 Win32 FFI 唯一来源，不再使用 `winapi`）、`toml` / `jiff`（时间与内置 IANA 时区库）、`clap 4`、`windows-service`、`serde` / `anyhow` / `thiserror` / `futures` / `log` / `encoding_rs`。Cron 表达式解析与触发时刻计算由 `src/cron_expr.rs` 自实现（Quartz 风格 6 字段 + 可选年份，已替换停止维护的 `chrono` / `chrono-tz` / `cron`）
 
 ## 二、仓库结构
 
@@ -19,7 +19,7 @@
 | `docs/` | 用户文档 | 随仓库公开的专题文档：配置参考、命令行参考、日志说明、面板、故障排除、项目结构 |
 | `doc/` | 本地设计文档 | 设计方案与架构审查报告（已列入 `.gitignore`，不随仓库公开） |
 | `logs/` | 运行产物 | 默认日志输出目录（已列入 `.gitignore`，勿提交） |
-| `.github/workflows/` | CI/CD | `ci.yml`（push/PR/reusable/手动：fmt / clippy / cargo-audit / MSRV 1.85 / validate / build & test / 发布制品打包与冒烟）；`e2e.yml`（PR 路径触发 / 每日 / 手动 / reusable：真实 SCM 服务生命周期 E2E）；`release.yml`（`v*` tag：复用 CI 门禁 → tag/版本/CHANGELOG 校验 → 构建打包 → 制品冒烟与 E2E → 发包） |
+| `.github/workflows/` | CI/CD | `ci.yml`（push/PR/reusable/手动：fmt / clippy / cargo-audit / MSRV 1.88 / validate / build & test / 发布制品打包与冒烟）；`e2e.yml`（PR 路径触发 / 每日 / 手动 / reusable：真实 SCM 服务生命周期 E2E）；`release.yml`（`v*` tag：复用 CI 门禁 → tag/版本/CHANGELOG 校验 → 构建打包 → 制品冒烟与 E2E → 发包） |
 | `tasks.toml` | 示例配置 | 随包示例配置，应能直接通过 `validate` |
 | `README.md` | 项目首页 | 概览、功能特性、编译与运行、常用命令、面板简介、文档导航、许可证 |
 | `CHANGELOG.md` | 变更日志 | 按版本倒序的详细变更记录（当前 v0.1.12），不受体积红线约束 |
@@ -46,7 +46,7 @@
 
 > Agent 在验证修改、运行测试或构建前，优先使用以下标准命令（均需在 Windows 上执行）：
 
-- **环境要求**：Windows + Rust 1.85+（含 `rustfmt` / `clippy` 组件）；图标生成需要 Python 3（仅标准库）
+- **环境要求**：Windows + Rust 1.88+（含 `rustfmt` / `clippy` 组件）；图标生成需要 Python 3（仅标准库）
 - **构建**：`cargo build`（调试）/ `cargo build --release`
 - **运行测试**：`cargo test`（单元 + 集成；不含 `#[ignore]` 手动用例）
 - **界面/图标预览（手动）**：`cargo test --lib preview_panel -- --ignored`（另有 `preview_icon`、`preview_surface`）
@@ -54,7 +54,7 @@
 - **静态检查**：`cargo clippy --all-targets -- -D warnings`
 - **验证配置**：`cargo run -- validate`（默认只校验结构与路径；`--verify-credentials` 会真实登录，谨慎使用）
 - **生成图标**：`python tools/gen_icon.py`（产物 `assets/icon.ico`、`assets/icon-256.png`）
-- **CI 门禁**（`.github/workflows/ci.yml`，提交前应全部通过）：`rustfmt`、`clippy --locked -D warnings`、`cargo-audit` 依赖安全审计、MSRV 1.85 `cargo check --locked --all-targets`、`cargo build` + `validate` + `cargo test` + `cargo build --release`、`tools/package-release.ps1` + `tools/smoke-artifact.ps1` 制品冒烟；提交前本地复现见 `docs/ci.md`
+- **CI 门禁**（`.github/workflows/ci.yml`，提交前应全部通过）：`rustfmt`、`clippy --locked -D warnings`、`cargo-audit` 依赖安全审计、MSRV 1.88 `cargo check --locked --all-targets`、`cargo build` + `validate` + `cargo test` + `cargo build --release`、`tools/package-release.ps1` + `tools/smoke-artifact.ps1` 制品冒烟；提交前本地复现见 `docs/ci.md`
 - **真实服务 E2E（手动/CI 专用）**：`pwsh -NoProfile -File tools/e2e-service.ps1 -ZipPath <发布包.zip>`（需管理员，且本机不得已有 `rust-task` 服务；脚本会保护性中止，仅限一次性 runner/专用测试机）
 
 ## 四、开发与交付约定

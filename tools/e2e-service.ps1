@@ -136,12 +136,34 @@ function Wait-ServiceState {
 
 $script:logFile = ""
 
+function Read-SharedText {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    # 服务日志/输出文件可能正被写句柄持有：默认 FileShare.Read 会发生共享冲突，
+    # 显式允许读写与删除共享，确保轮询能读到最新内容
+    $stream = [IO.FileStream]::new(
+        $Path,
+        [IO.FileMode]::Open,
+        [IO.FileAccess]::Read,
+        ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    )
+    try {
+        $reader = [IO.StreamReader]::new($stream, [Text.UTF8Encoding]::new($false), $true)
+        try {
+            return $reader.ReadToEnd()
+        } finally {
+            $reader.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+
 function Get-LogText {
     if (-not $script:logFile -or -not (Test-Path -LiteralPath $script:logFile -PathType Leaf)) {
         return ""
     }
     try {
-        return [IO.File]::ReadAllText($script:logFile)
+        return Read-SharedText -Path $script:logFile
     } catch {
         # 日志写者可能恰好在打开/截断文件，下一轮轮询重试
         return ""
@@ -348,7 +370,7 @@ try {
         $files = @(Get-ChildItem -LiteralPath $debugDir -Filter '*.out.log' -File -ErrorAction SilentlyContinue)
         foreach ($file in $files) {
             try {
-                if ([IO.File]::ReadAllText($file.FullName) -match 'e2e-ok') {
+                if ((Read-SharedText -Path $file.FullName) -match 'e2e-ok') {
                     return $true
                 }
             } catch {

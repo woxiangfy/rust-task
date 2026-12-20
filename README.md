@@ -2,7 +2,7 @@
 
 一个基于 Rust 开发的 Windows 定时任务服务，通过 TOML 配置文件管理定时任务，支持 Cron 表达式、并行/串行执行模式、超时控制、配置热重载与系统服务运行。
 
-[![CI](https://github.com/woxiangfy/rust-task/actions/workflows/ci.yml/badge.svg)](https://github.com/woxiangfy/rust-task/actions/workflows/ci.yml) ![platform](https://img.shields.io/badge/platform-Windows%20x86__64-blue) ![rust](https://img.shields.io/badge/rust-1.85%2B-orange) ![license](https://img.shields.io/badge/license-MIT-green)
+[![CI](https://github.com/woxiangfy/rust-task/actions/workflows/ci.yml/badge.svg)](https://github.com/woxiangfy/rust-task/actions/workflows/ci.yml) ![platform](https://img.shields.io/badge/platform-Windows%20x86__64-blue) ![rust](https://img.shields.io/badge/rust-1.88%2B-orange) ![license](https://img.shields.io/badge/license-MIT-green)
 
 ## 功能特性
 
@@ -25,7 +25,7 @@
 
 ## 编译与运行
 
-需要 Windows 与 Rust 1.85+（MSRV 由依赖决定，已在 `Cargo.toml` 声明）。
+需要 Windows 与 Rust 1.88+（MSRV 由依赖决定，已在 `Cargo.toml` 声明）。
 
 ```powershell
 git clone https://github.com/woxiangfy/rust-task.git
@@ -111,5 +111,5 @@ rust-task server status
 
 - 版本：0.1.12
 - 开发语言：Rust 2021（Windows only）
-- 最低 Rust 版本（MSRV）：1.85（由 `tokio` / `windows-sys` / `toml` / `clap` 的 `rust-version` 决定，已在 `Cargo.toml` 显式声明）
+- 最低 Rust 版本（MSRV）：1.88（由 `encoding_rs 0.8.44` 的 `rust-version` 决定，其余直接依赖最低要求 1.85，已在 `Cargo.toml` 显式声明）
 - 许可证：[MIT](LICENSE)
